@@ -3013,7 +3013,7 @@ namespace W2DTrayController
             }
             g.SmoothingMode = oldSmooth;
             g.PixelOffsetMode = oldOffset;
-            return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size);
+            return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size, false);
         }
 
         // Satz 1 „Bildschirm“ (Andi, 26.12.2026): Rahmen wie der Umriss des App-Symbols mit kleinem Querstrich darunter –
@@ -3045,7 +3045,8 @@ namespace W2DTrayController
             g.SmoothingMode = oldSmooth;
             g.PixelOffsetMode = oldOffset;
             var area = new Rectangle(inset + stroke, top + stroke, w - 2 * stroke, frameH - 2 * stroke);
-            return DigitMask(number, area, size);
+            // unter 24 px ohne Kantenglättung: dünne Striche wurden sonst nur halb deckend (am PC unlesbar, Andi 26.12.2026)
+            return DigitMask(number, area, size, size < 24);
         }
 
         // Maske in Vordergrundfarbe ins Bild setzen (Deckkraft = Maximum aus Bild und Maske)
@@ -3075,7 +3076,8 @@ namespace W2DTrayController
 
         // Zahl als Maske: mit Rasterausrichtung der Schrift gezeichnet (scharfe Striche), nach dem sichtbaren Umriss
         // auf ganze Pixel mittig in area gesetzt
-        static Bitmap DigitMask(int number, Rectangle area, int size)
+        // pixelsharp: ohne Kantenglättung, aber mit Rasterausrichtung (jeder Pixel ganz an oder aus) – für kleine Größen
+        static Bitmap DigitMask(int number, Rectangle area, int size, bool pixelSharp)
         {
             string text = number.ToString(CultureInfo.InvariantCulture);
             // Größe nach Andis Entwurf (26.12.2026): Segoe UI Regular 11 pt in Photoshop (72 ppi = 11 px) bei 16 px, Fläche
@@ -3090,7 +3092,7 @@ namespace W2DTrayController
                 using (var b = new SolidBrush(Color.White))
                 {
                     g.Clear(Color.Transparent);
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = pixelSharp ? TextRenderingHint.SingleBitPerPixelGridFit : TextRenderingHint.AntiAliasGridFit;
                     g.DrawString(text, f, b, size, size, StringFormat.GenericTypographic);
                 }
                 // sichtbaren Umriss suchen
