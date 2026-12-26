@@ -3001,9 +3001,10 @@ namespace W2DTrayController
         static Bitmap DigitMask(int number, Rectangle area, int size)
         {
             string text = number.ToString(CultureInfo.InvariantCulture);
-            // Größe nach Andis Entwurf (26.12.2026): Segoe UI Regular 11 pt bei 16 px (Fläche 12 px hoch) → Schrift = 1,22 × Höhe;
-            // zweistellig so groß, wie die Breite zulässt (Ziffernbreite ≈ 0,55 em). Vorher ~7,5 px – bei 100 %/200 % unlesbar
-            float px = text.Length == 1 ? Math.Min(area.Height * 1.22f, area.Width / 0.6f) : Math.Min(area.Height * 1.0f, area.Width / 1.15f);
+            // Größe nach Andis Entwurf (26.12.2026): Segoe UI Regular 11 pt in Photoshop (72 ppi = 11 px) bei 16 px, Fläche
+            // 12 px hoch → Schrift = 0,92 × Höhe (1,22 × war zu groß: die „1“ stieß oben an den Rand). Zweistellig so groß,
+            // wie die Breite zulässt (Ziffernbreite ≈ 0,55 em). Vorher ~7,5 px – bei 100 %/200 % unlesbar
+            float px = text.Length == 1 ? Math.Min(area.Height * 0.92f, area.Width / 0.6f) : Math.Min(area.Height * 0.85f, area.Width / 1.15f);
             var mask = new Bitmap(size, size, PixelFormat.Format32bppArgb);
             using (var tmp = new Bitmap(size * 3, size * 3, PixelFormat.Format32bppArgb))
             {
