@@ -2874,6 +2874,7 @@ namespace W2DTrayController
             GraphicsPath best = null;
             RectangleF bb = RectangleF.Empty;
             int bestK = 0;
+            bool bestPreferred = false;
             foreach (var kv in sizes)
             {
                 if (kv.Key != 16 && kv.Key != 20 && kv.Key != 12) continue;
@@ -2882,7 +2883,16 @@ namespace W2DTrayController
                 Adjust(name, path);
                 var b = path.GetBounds();
                 int k = b.Width > 0 && b.Height > 0 ? (int)Math.Floor(Math.Min((r.Width + 0.1f) / b.Width, (r.Height + 0.1f) / b.Height)) : 0;
-                if (k >= 1 && (best == null || b.Width * k > bb.Width * bestK)) { if (best != null) best.Dispose(); best = path; bb = b; bestK = k; }
+                // Vorrang für Variante 20 (Seitenverhältnis wie bei 100 %), solange sie r zu mindestens 75 % füllt –
+                // sonst wirkte das Symbol je nach Skalierung mal breiter (20: 4:3), mal schmaler (16: 6:5) (Andi 26.12.)
+                bool better = best == null || b.Width * k > bb.Width * bestK;
+                bool prefer20 = kv.Key == 20 && b.Width * k >= 0.75f * r.Width;
+                bool keep20 = best != null && bestPreferred;
+                if (k >= 1 && (prefer20 || (better && !keep20)))
+                {
+                    if (best != null) best.Dispose();
+                    best = path; bb = b; bestK = k; bestPreferred = prefer20;
+                }
                 else path.Dispose();
             }
             if (best == null) return false;
