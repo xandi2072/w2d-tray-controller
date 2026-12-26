@@ -1278,7 +1278,7 @@ namespace W2DTrayController
             if (mi != null && SwitchTag.Equals(mi.Tag) && e.Text == mi.ShortcutKeyDisplayString)
             {
                 rightGap = e.Item.Width - full.Right;
-                DrawSwitch(e.Graphics, full, mi.Checked, mi.Selected);
+                DrawSwitch(e.Graphics, full, mi.Checked, mi.Selected && mi.Enabled, mi.Enabled);
                 return;
             }
             var flags = (e.TextFormat & ~(TextFormatFlags.Bottom | TextFormatFlags.VerticalCenter))
@@ -1326,7 +1326,8 @@ namespace W2DTrayController
             return (int)Math.Round(((asc - desc) / 2f - capHalf) * px / em);
         }
 
-        static void DrawSwitch(Graphics g, Rectangle area, bool on, bool hover)
+        // enabled = false: ausgegraut (Andi 26.12.: Schalter im Expertenmodus deaktivieren statt ausblenden)
+        static void DrawSwitch(Graphics g, Rectangle area, bool on, bool hover, bool enabled)
         {
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float u = Dpi.F;
@@ -1334,7 +1335,13 @@ namespace W2DTrayController
             float knob = (hover ? 12 : 10) * u;
             using (var path = Palette.Round(r, 9 * u))
             {
-                if (on)
+                if (!enabled)
+                {
+                    using (var pen = new Pen(Disabled, 1.2f * u)) g.DrawPath(pen, path);
+                    using (var b = new SolidBrush(Disabled))
+                        g.FillEllipse(b, on ? r.Right - 4 * u - knob : r.Left + 4 * u, r.Top + (r.Height - knob) / 2, knob, knob);
+                }
+                else if (on)
                 {
                     using (var b = new SolidBrush(Palette.Accent)) g.FillPath(b, path);
                     using (var b = new SolidBrush(Palette.OnAccent))
@@ -5739,7 +5746,7 @@ namespace W2DTrayController
             miDragExpert.Checked = dragExpert;
             // einfacher Modus: Schalter; fortgeschritten: die beiden Arten mit ihrer Taste
             // (bei „immer beim Ziehen“ ist „wechseln“ ohne Taste – nur „hier bleiben“ hat eine)
-            miFollowDrag.Available = !dragExpert;
+            miFollowDrag.Enabled = !dragExpert;   // im Expertenmodus nur ausgegraut, nicht ausgeblendet (Menü hüpft weniger)
             miFollowDrag.Checked = Settings.FollowDrag;
             SetNote(miDragFollow, DragCombo.Text(Settings.DragFollow));
             SetNote(miDragStay, DragCombo.Text(Settings.DragStay));
@@ -5764,7 +5771,8 @@ namespace W2DTrayController
             miKeyLeftStay.Text = "← " + L.T("menu.info.stay");
             miKeysExpert.Available = hk;
             miKeysExpert.Checked = keysExpert;
-            miFollowKeys.Available = hk && !keysExpert;
+            miFollowKeys.Available = hk;
+            miFollowKeys.Enabled = !keysExpert;
             miFollowKeys.Checked = Settings.FollowKeys;
             miMessages.Checked = Settings.Messages;
             miBanner.Checked = Settings.SwitchBanner;
