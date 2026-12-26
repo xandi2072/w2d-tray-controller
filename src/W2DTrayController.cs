@@ -4128,14 +4128,31 @@ namespace W2DTrayController
             int gap = Dpi.S(12);
             Location = new Point(Math.Max(area.Left + gap, Math.Min(cx - Width / 2, area.Right - Width - gap)), Math.Max(area.Top + gap, bottom - Height));
             var p = PointToClient(Cursor.Position);
-            hover = HitTest(p); hoverX = OverX(p);
+            hover = -2; hoverX = false;
+            Track(p);
             Invalidate();
         }
 
         // ✕ oben rechts in einer Desktop-Kachel (nur unter der Maus und nur, wenn es mehr als einen Desktop gibt)
-        Rectangle XRect(int i) { var t = tiles[i]; int z = Dpi.S(22); return new Rectangle(t.Right - z - Dpi.S(4), t.Y + Dpi.S(4), z, z); }
+        // Andi 26.12. (Photoshop-Entwurf): ✕ als kleines Abzeichen in der App-Farbe auf der rechten oberen Ecke,
+        // ragt etwas über die Kachel hinaus
+        Rectangle XRect(int i) { var t = tiles[i]; int z = Dpi.S(20); return new Rectangle(t.Right - z + Dpi.S(6), t.Y - Dpi.S(6), z, z); }
         bool CanClose { get { return desktops.Count > 1; } }
-        bool OverX(Point p) { int h = HitTest(p); return h >= 0 && CanClose && XRect(h).Contains(p); }
+        // über dem Abzeichen der gerade gezeigten Kachel bleibt diese gewählt (es ragt über ihren Bereich hinaus)
+        bool OverX(Point p) { return hover >= 0 && hover < desktops.Count && CanClose && XRect(hover).Contains(p); }
+
+        void Track(Point p)
+        {
+            bool x = OverX(p);
+            int h = x ? hover : HitTest(p);
+            if (!x) x = h >= 0 && CanClose && XRect(h).Contains(p);
+            if (h != hover || x != hoverX)
+            {
+                hover = h; hoverX = x;
+                Cursor = h == -2 || (h == current && !x) ? Cursors.Default : Cursors.Hand;
+                Invalidate();
+            }
+        }
 
         static Color Bg { get { return Palette.Dark ? Color.FromArgb(38, 38, 38) : Color.White; } }
 
@@ -4183,14 +4200,7 @@ namespace W2DTrayController
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            int h = HitTest(e.Location);
-            bool x = OverX(e.Location);
-            if (h != hover || x != hoverX)
-            {
-                hover = h; hoverX = x;
-                Cursor = h == -2 || (h == current && !x) ? Cursors.Default : Cursors.Hand;
-                Invalidate();
-            }
+            Track(e.Location);
             base.OnMouseMove(e);
         }
 
@@ -4199,12 +4209,13 @@ namespace W2DTrayController
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            int h = HitTest(e.Location);
+            Track(e.Location);
+            int h = hover;
             if (h == -2) return;
             // Rechtsklick auf eine Kachel schließt den Desktop ebenso wie das ✕ (Panel bleibt offen)
             if (e.Button == MouseButtons.Right) { if (h >= 0 && CanClose) remove(h); return; }
             if (e.Button != MouseButtons.Left) return;
-            if (OverX(e.Location)) { remove(h); return; }
+            if (hoverX) { remove(h); return; }
             Close();
             if (h != current) choose(h);
         }
@@ -4223,7 +4234,7 @@ namespace W2DTrayController
                 for (int i = 0; i < tiles.Length; i++)
                 {
                     bool isNew = i >= desktops.Count, cur = !isNew && i == current;
-                    bool hov = hover == (isNew ? -1 : i) && !cur;
+                    bool hov = hover == (isNew ? -1 : i) && !cur && !hoverX;   // über dem ✕: Kachel nicht als Ziel einfärben
                     var t = tiles[i];
                     var r = new RectangleF(t.X + 0.5f, t.Y + 0.5f, t.Width - 1, t.Height - 1);
                     Color fill = hov || cur ? ui : Palette.Mix(bg, ui, dark ? 0.13f : 0.08f);
@@ -4235,18 +4246,6 @@ namespace W2DTrayController
                     }
                     using (var b = new SolidBrush(hov || cur ? onUi : fore))
                         g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, b, new Rectangle(t.X, t.Y - Dpi.S(2), t.Width, t.Height), center);
-                    // ✕ zum Schließen an der Kachel unter der Maus (Symbol aus dem Fluent-Set)
-                    if (!isNew && hover == i && CanClose)
-                    {
-                        // eigene kleine Schaltfläche: immer hinterlegt, über ihr kräftiger
-                        var xr = XRect(i);
-                        Color xc = hov || cur ? onUi : fore;
-                        using (var p = Palette.Round(new RectangleF(xr.X, xr.Y, xr.Width, xr.Height), Dpi.S(5)))
-                        using (var b = new SolidBrush(Color.FromArgb(hoverX ? (hov || cur ? 90 : 55) : (hov || cur ? 45 : 22), xc)))
-                            g.FillPath(b, p);
-                        int gs = Dpi.S(12);
-                        FluentIcons.DrawFit(g, "dismiss", new RectangleF(xr.X + (xr.Width - gs) / 2, xr.Y + (xr.Height - gs) / 2, gs, gs), xc, true);
-                    }
                     if (cur)
                     {
                         float bw = Dpi.S(14), bh = Math.Max(2.5f, 2.5f * Dpi.F);
@@ -4255,6 +4254,21 @@ namespace W2DTrayController
                             g.FillPath(b, p);
                     }
                 }
+            }
+            // ✕-Abzeichen an der Kachel unter der Maus – nach allen Kacheln, weil es in den Abstand ragt.
+            // App-Farbe mit Rand in Hintergrundfarbe (hebt sich so auch von der voll gefärbten aktuellen Kachel ab)
+            if (hover >= 0 && hover < desktops.Count && CanClose)
+            {
+                var xr = XRect(hover);
+                var xf = new RectangleF(xr.X, xr.Y, xr.Width, xr.Height);
+                Color badge = hoverX ? Palette.Mix(ui, dark ? Color.White : Color.Black, 0.18f) : ui;
+                using (var p = Palette.Round(xf, Dpi.S(4)))
+                {
+                    using (var b = new SolidBrush(badge)) g.FillPath(b, p);
+                    using (var pen = new Pen(bg, Math.Max(2f, 2f * Dpi.F))) g.DrawPath(pen, p);
+                }
+                int gs = Dpi.S(10);
+                FluentIcons.DrawFit(g, "dismiss", new RectangleF(xr.X + (xr.Width - gs) / 2f, xr.Y + (xr.Height - gs) / 2f, gs, gs), onUi, true);
             }
             // Zeile unten: Name unter der Maus, sonst Aufforderung
             int hv = hover;
