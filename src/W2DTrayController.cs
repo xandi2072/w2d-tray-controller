@@ -2752,6 +2752,32 @@ namespace W2DTrayController
         // Symbol nach seinen tatsächlichen Umrissen in das Rechteck r einpassen (Seitenverhältnis bleibt, mittig).
         // Die Glyphen füllen ihr Schrift-Raster nur zu gut 80 % – für Tray und Logo soll das Symbol die Fläche nutzen.
         // snap: Lage auf ganze Pixel (kleine Größen wirken sonst zusätzlich weich).
+        // Hauptsymbol „Pfeil in Fenster“: Pfeil 1 Rasterpixel nach links (Andi 26.12.: saß im linken Feld zu weit rechts,
+        // lieber etwas zu weit links). Der Pfeil ist die kleinste Teilform der Glyphe; Maße vor dem Skalieren = Raster-px.
+        static void Adjust(string name, GraphicsPath path)
+        {
+            if (name != DesktopGlyph) return;
+            var figs = new List<GraphicsPath>();
+            using (var it = new GraphicsPathIterator(path))
+            {
+                bool closed;
+                var sub = new GraphicsPath();
+                while (it.NextSubpath(sub, out closed) > 0) { figs.Add((GraphicsPath)sub.Clone()); sub.Reset(); }
+                sub.Dispose();
+            }
+            if (figs.Count < 2) { foreach (var f in figs) f.Dispose(); return; }
+            int arrow = 0;
+            float min = float.MaxValue;
+            for (int i = 0; i < figs.Count; i++)
+            {
+                var b = figs[i].GetBounds();
+                if (b.Width * b.Height < min) { min = b.Width * b.Height; arrow = i; }
+            }
+            using (var m = new Matrix()) { m.Translate(-1f, 0f); figs[arrow].Transform(m); }
+            path.Reset();
+            foreach (var f in figs) { path.AddPath(f, false); f.Dispose(); }
+        }
+
         public static bool DrawFit(Graphics g, string name, RectangleF r, Color c, bool snap)
         {
             if (!Available) return false;
@@ -2763,6 +2789,7 @@ namespace W2DTrayController
             using (var b = new SolidBrush(c))
             {
                 path.AddString(ch, Family, (int)FontStyle.Regular, vs > 0 ? vs : 24, new PointF(0, 0), StringFormat.GenericTypographic);
+                Adjust(name, path);
                 var bounds = path.GetBounds();
                 if (bounds.Width <= 0 || bounds.Height <= 0) return false;
                 float k = Math.Min(r.Width / bounds.Width, r.Height / bounds.Height);
@@ -2801,6 +2828,7 @@ namespace W2DTrayController
                 if (kv.Key != 16 && kv.Key != 20 && kv.Key != 12) continue;
                 var path = new GraphicsPath();
                 path.AddString(char.ConvertFromUtf32(kv.Value), Family, (int)FontStyle.Regular, kv.Key, new PointF(0, 0), StringFormat.GenericTypographic);
+                Adjust(name, path);
                 var b = path.GetBounds();
                 int k = b.Width > 0 && b.Height > 0 ? (int)Math.Floor(Math.Min((r.Width + 0.1f) / b.Width, (r.Height + 0.1f) / b.Height)) : 0;
                 if (k >= 1 && (best == null || b.Width * k > bb.Width * bestK)) { if (best != null) best.Dispose(); best = path; bb = b; bestK = k; }
