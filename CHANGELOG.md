@@ -3,7 +3,7 @@
 ## 0.5.0 – 26.12.2026
 - Neuer Name: **Window2Desktop Tray Controller**, kurz **W2D Tray Controller** (vorher „Desktop-Werfer“) – EXE `W2DTrayController.exe`,
   Registry `HKCU\Software\W2DTrayController`; Einstellungen und Autostart werden beim ersten Start übernommen
-- Desktop-Nummer im Tray zeigt Nachbarn: Rahmen mit Nummer, links/rechts ragt der Rand eines weiteren Rahmens hinein, wenn es dort einen Desktop gibt („[ 1 ] [“, „] [ 2 ] [“, „] [ 3 ]“); der aktuelle ist gefüllt, die Zahl ausgestanzt
+- Desktop-Nummer im Tray zeigt Nachbarn: Rahmen mit Nummer, links/rechts ragt der Rand eines weiteren Rahmens hinein, wenn es dort einen Desktop gibt („[ 1 ] [“, „] [ 2 ] [“, „] [ 3 ]“); alle gefüllt, die Zahl im mittleren ausgestanzt
 
 ## 0.4.1 – 25.12.2026
 - „Desktop-Auswahl erscheint“: solange die Taste gedrückt ist / Taste antippen (umschalten) / immer beim Ziehen (ohne Taste, erst wenn das Fenster wirklich bewegt wird, nicht beim Größe-Ändern)

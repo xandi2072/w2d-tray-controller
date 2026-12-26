@@ -2931,8 +2931,8 @@ namespace W2DTrayController
             return bmp;
         }
 
-        // Aktueller Desktop als gefüllte Fläche (Fluent „square_filled“), Nachbar-Desktops als angeschnittener Rand des
-        // Umriss-Rahmens („square“). Der Platz für die Ränder bleibt immer frei, damit die Mitte beim Wechseln nicht springt.
+        // Aktueller Desktop als gefüllte Fläche (Fluent „square_filled“), Nachbar-Desktops als angeschnittener Rand
+        // derselben gefüllten Fläche (Andi, 26.12.2026). Der Platz für die Ränder bleibt immer frei, damit die Mitte beim Wechseln nicht springt.
         // Rückgabe: Umriss der Zahl zum Ausstanzen (null = ging nicht)
         static GraphicsPath DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
         {
@@ -2944,13 +2944,13 @@ namespace W2DTrayController
             if (left)
             {
                 g.SetClip(new RectangleF(0, y0, sliver, side));
-                FluentIcons.DrawFit(g, "square", new RectangleF(sliver - side, y0, side, side), fg, true);
+                FluentIcons.DrawFit(g, "square_filled", new RectangleF(sliver - side, y0, side, side), fg, true);
                 g.ResetClip();
             }
             if (right)
             {
                 g.SetClip(new RectangleF(size - sliver, y0, sliver, side));
-                FluentIcons.DrawFit(g, "square", new RectangleF(size - sliver, y0, side, side), fg, true);
+                FluentIcons.DrawFit(g, "square_filled", new RectangleF(size - sliver, y0, side, side), fg, true);
                 g.ResetClip();
             }
             return NumberPath(number, center);
