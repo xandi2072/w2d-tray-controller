@@ -2933,7 +2933,7 @@ namespace W2DTrayController
         {
             Color fg = dark ? Color.White : Color.FromArgb(27, 27, 27);
             var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
-            GraphicsPath digits = null;
+            Bitmap digits = null;
             using (var g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
@@ -2960,92 +2960,104 @@ namespace W2DTrayController
             return bmp;
         }
 
-        // Aktueller Desktop als gefüllte Fläche (Fluent „square_filled“), Nachbar-Desktops als angeschnittener Rand
-        // derselben gefüllten Fläche (Andi, 26.12.2026). Der Platz für die Ränder bleibt immer frei, damit die Mitte beim Wechseln nicht springt.
-        // Rückgabe: Umriss der Zahl zum Ausstanzen (null = ging nicht)
-        static GraphicsPath DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
+        // Desktop-Nummer nach Andis Pixel-Entwurf (26.12.2026, 16 × 16): aktueller Desktop als gefüllte Fläche mit
+        // ausgestanzter Zahl, Nachbar-Desktops als angeschnittener Rand links/rechts. Kanten auf ganzen Pixeln, kleine
+        // Eckenrundung, Zahl mit Rasterausrichtung der Schrift – gestreckte Fluent-Form und ungehintete Kontur wirkten
+        // bei 100 % unscharf. Höhe ~78 % wie das AV-Tray-Symbol; Platz für die Ränder bleibt immer reserviert.
+        // Rückgabe: Maske der Zahl zum Ausstanzen (Deckkraft = ausstanzen)
+        static Bitmap DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
         {
-            // Höhe wie das AV-Tray-Symbol (~78 %, senkrecht mittig) – volle Höhe wirkte größer als die anderen Symbole.
-            // Ränder ab 20 px 3 px breit (bei 2 px blieb durch die runde Ecke nur ein 1-px-Strich), 1 px Abstand;
-            // ihr Platz bleibt immer reserviert, damit die Mitte beim Wechseln nicht springt
             int sliver = size >= 20 ? 3 : 2, gap = 1;
             int top = (int)Math.Round(size * 0.11), h = size - 2 * top;
             int w = size - 2 * (sliver + gap);
-            var center = new RectangleF(sliver + gap, top, w, h);
-            if (!FluentIcons.DrawStretch(g, "square_filled", center, fg)) return null;
-            if (left)
+            float radius = Math.Max(1.2f, size * 0.08f);
+            var oldSmooth = g.SmoothingMode;
+            var oldOffset = g.PixelOffsetMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;   // ganze Koordinaten = Pixelkanten → gerade Kanten scharf
+            using (var b = new SolidBrush(fg))
             {
-                g.SetClip(new RectangleF(0, top, sliver, h));
-                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(sliver - w, top, w, h), fg);
-                g.ResetClip();
+                using (var p = Palette.Round(new RectangleF(sliver + gap, top, w, h), radius)) g.FillPath(b, p);
+                if (left)
+                {
+                    g.SetClip(new Rectangle(0, top, sliver, h));
+                    using (var p = Palette.Round(new RectangleF(sliver - w, top, w, h), radius)) g.FillPath(b, p);
+                    g.ResetClip();
+                }
+                if (right)
+                {
+                    g.SetClip(new Rectangle(size - sliver, top, sliver, h));
+                    using (var p = Palette.Round(new RectangleF(size - sliver, top, w, h), radius)) g.FillPath(b, p);
+                    g.ResetClip();
+                }
             }
-            if (right)
-            {
-                g.SetClip(new RectangleF(size - sliver, top, sliver, h));
-                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(size - sliver, top, w, h), fg);
-                g.ResetClip();
-            }
-            return NumberPath(number, center);
+            g.SmoothingMode = oldSmooth;
+            g.PixelOffsetMode = oldOffset;
+            return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size);
         }
 
-        // Umriss der Zahl, mittig in area; zweistellig kleiner
-        static GraphicsPath NumberPath(int number, RectangleF area)
+        // Zahl als Maske: mit Rasterausrichtung der Schrift gezeichnet (scharfe Striche), nach dem sichtbaren Umriss
+        // auf ganze Pixel mittig in area gesetzt
+        static Bitmap DigitMask(int number, Rectangle area, int size)
         {
             string text = number.ToString(CultureInfo.InvariantCulture);
-            // so groß, wie die Fläche hergibt: Höhe begrenzt, bei zweistelligen Zahlen die Breite
             float px = text.Length == 1 ? Math.Min(area.Height * 0.62f, area.Width * 0.95f) : Math.Min(area.Height * 0.52f, area.Width * 0.62f);
-            var path = new GraphicsPath();
-            float advance;
-            using (var f = new Font("Segoe UI Semibold", px, GraphicsUnit.Pixel))
+            var mask = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (var tmp = new Bitmap(size * 3, size * 3, PixelFormat.Format32bppArgb))
             {
-                path.AddString(text, f.FontFamily, (int)FontStyle.Bold, px, new PointF(0, 0), StringFormat.GenericTypographic);
-                // waagerecht nach der Zeichenbreite der Schrift zentrieren (Ziffern sind darin optisch mittig) – nach dem
-                // sichtbaren Umriss rutschte die „1“ wegen ihres Anstrichs zur Seite
-                using (var fb = new Font(f, FontStyle.Bold))
-                using (var tmp = new Bitmap(1, 1))
-                using (var gm = Graphics.FromImage(tmp))
-                    advance = gm.MeasureString(text, fb, PointF.Empty, StringFormat.GenericTypographic).Width;
-            }
-            var bounds = path.GetBounds();
-            if (bounds.Width > 0)
-            {
-                float dx = (float)Math.Round(area.X + (area.Width - advance) / 2f);
-                float dy = (float)Math.Round(area.Y + (area.Height - bounds.Height) / 2f - bounds.Y);
-                using (var m = new Matrix()) { m.Translate(dx, dy); path.Transform(m); }
-            }
-            return path;
-        }
-
-        // Form aus dem Bild ausstanzen: Deckkraft dort (geglättet) auf 0 – dahinter scheint die Taskleiste durch
-        static void KnockOut(Bitmap bmp, GraphicsPath path)
-        {
-            int w = bmp.Width, h = bmp.Height;
-            using (var mask = new Bitmap(w, h, PixelFormat.Format32bppArgb))
-            {
-                using (var g = Graphics.FromImage(mask))
+                using (var g = Graphics.FromImage(tmp))
+                using (var f = new Font("Segoe UI Semibold", px, GraphicsUnit.Pixel))
                 using (var b = new SolidBrush(Color.White))
                 {
                     g.Clear(Color.Transparent);
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.FillPath(b, path);
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.DrawString(text, f, b, size, size, StringFormat.GenericTypographic);
                 }
-                var rect = new Rectangle(0, 0, w, h);
-                var dst = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
-                var src = mask.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-                var a = new byte[dst.Stride * h];
-                var m = new byte[src.Stride * h];
-                Marshal.Copy(dst.Scan0, a, 0, a.Length);
-                Marshal.Copy(src.Scan0, m, 0, m.Length);
-                for (int y = 0; y < h; y++)
-                    for (int x = 0; x < w; x++)
-                    {
-                        int o = y * dst.Stride + x * 4, mo = y * src.Stride + x * 4;
-                        a[o + 3] = (byte)(a[o + 3] * (255 - m[mo + 3]) / 255);
-                    }
-                Marshal.Copy(a, 0, dst.Scan0, a.Length);
-                mask.UnlockBits(src);
-                bmp.UnlockBits(dst);
+                // sichtbaren Umriss suchen
+                int minX = int.MaxValue, minY = int.MaxValue, maxX = -1, maxY = -1;
+                var data = tmp.LockBits(new Rectangle(0, 0, tmp.Width, tmp.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                var buf = new byte[data.Stride * tmp.Height];
+                Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+                tmp.UnlockBits(data);
+                for (int y = 0; y < tmp.Height; y++)
+                    for (int x = 0; x < tmp.Width; x++)
+                        if (buf[y * data.Stride + x * 4 + 3] > 24)
+                        {
+                            if (x < minX) minX = x; if (x > maxX) maxX = x;
+                            if (y < minY) minY = y; if (y > maxY) maxY = y;
+                        }
+                if (maxX < 0) return mask;
+                int bw = maxX - minX + 1, bh = maxY - minY + 1;
+                int dx = area.X + (area.Width - bw) / 2, dy = area.Y + (area.Height - bh) / 2;
+                using (var g = Graphics.FromImage(mask))
+                {
+                    g.Clear(Color.Transparent);
+                    g.DrawImage(tmp, new Rectangle(dx, dy, bw, bh), new Rectangle(minX, minY, bw, bh), GraphicsUnit.Pixel);
+                }
             }
+            return mask;
+        }
+
+        // Maske aus dem Bild ausstanzen: Deckkraft dort auf 0 (geglättete Kanten anteilig) – dahinter scheint die Taskleiste durch
+        static void KnockOut(Bitmap bmp, Bitmap mask)
+        {
+            int w = bmp.Width, h = bmp.Height;
+            var rect = new Rectangle(0, 0, w, h);
+            var dst = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            var src = mask.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var a = new byte[dst.Stride * h];
+            var m = new byte[src.Stride * h];
+            Marshal.Copy(dst.Scan0, a, 0, a.Length);
+            Marshal.Copy(src.Scan0, m, 0, m.Length);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int o = y * dst.Stride + x * 4, mo = y * src.Stride + x * 4;
+                    a[o + 3] = (byte)(a[o + 3] * (255 - m[mo + 3]) / 255);
+                }
+            Marshal.Copy(a, 0, dst.Scan0, a.Length);
+            mask.UnlockBits(src);
+            bmp.UnlockBits(dst);
         }
 
         public static Icon Tray() { return Tray(0, false, false); }
