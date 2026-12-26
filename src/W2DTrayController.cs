@@ -3631,8 +3631,9 @@ namespace W2DTrayController
         // Fläche voll deckend, damit die Schrift mit ClearType gezeichnet werden kann (auf durchsichtigem Grund nur Graustufen)
         // Einzeiler-Karte (Statusmeldung; Meldung beim Desktop-Wechsel in XS/S): Farbfeld mit Symbol oder Zahl, Text,
         // optional gedämpfte zweite Zeile. minTextW: Mindestbreite des Textes (gleich große Karte über alle Desktops)
+        // reserveSub: Karte so hoch wie mit zweiter Zeile, Text aber mittig (gleich große Karte über alle Desktops)
         protected static Bitmap RenderLine(string text, string sub, Color accent, Glyph glyph, string number, float scale, float minTextW,
-                                           Rectangle wa, out int w, out int h)
+                                           Rectangle wa, out int w, out int h, bool reserveSub = false)
         {
             Func<float, int> Z = v => (int)Math.Round(v * Dpi.F * scale);
             Bitmap bmp;
@@ -3641,6 +3642,7 @@ namespace W2DTrayController
             using (var numFont = new Font("Segoe UI Semibold", 18f * scale))
             {
                 SizeF ts, ss = SizeF.Empty;
+                float reserveH = 0;
                 int maxTextW = Math.Min(Z(440), wa.Width / 2);
                 using (var tmp = new Bitmap(1, 1))
                 using (var g = Graphics.FromImage(tmp))
@@ -3648,12 +3650,14 @@ namespace W2DTrayController
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     ts = g.MeasureString(text, font, maxTextW);
                     if (sub != null) ss = g.MeasureString(sub, detailFont, maxTextW);
+                    else if (reserveSub) reserveH = g.MeasureString("Ag", detailFont).Height;
                 }
                 float textW = Math.Max(minTextW, Math.Max(ts.Width, ss.Width));
                 int radius = Z(14), circle = Z(44), inset = Z(15);
                 float subGap = -Z(4);
                 float textBlockH = ts.Height + (sub != null ? subGap + ss.Height : 0);
-                int cardH = Math.Max(circle + 2 * inset, (int)Math.Ceiling(textBlockH) + 2 * Z(14));
+                float sizeBlockH = reserveH > 0 ? textBlockH + subGap + reserveH : textBlockH;
+                int cardH = Math.Max(circle + 2 * inset, (int)Math.Ceiling(sizeBlockH) + 2 * Z(14));
                 int cardW = inset + circle + Z(14) + (int)Math.Ceiling(textW) + Z(13);
                 int sh = ShadowSize;
                 w = cardW + sh * 2; h = cardH + sh * 2;
@@ -3693,8 +3697,10 @@ namespace W2DTrayController
         {
             bool dark = Palette.Dark;
             int sh = ShadowSize;
+            // Ringabstand mit der Skalierung – sonst bei 250 % 2,5-mal so viele Ringe = viel zu dunkler Schatten (Andi 26.12.)
+            float step = 2f * Dpi.F;
             using (var sb = new SolidBrush(Color.FromArgb(dark ? 10 : 6, 0, 0, 0)))
-                for (int i = sh; i > 0; i -= 2)
+                for (float i = sh; i > 0; i -= step)
                     using (var p = Palette.Round(new RectangleF(r.X - i, r.Y - i + 2 * Dpi.F, r.Width + i * 2, r.Height + i * 2), radius + i))
                         g.FillPath(sb, p);
             using (var p = Palette.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), radius))
@@ -3805,9 +3811,9 @@ namespace W2DTrayController
                     minW = Math.Max(minW, g.MeasureString(list[i].Name, font, Math.Min((int)(440 * Dpi.F * scale), wa.Width / 2)).Width);
                 }
             }
-            string sub = name != plain ? plain : anyCustom ? "\u00A0" : null;
+            string sub = name != plain ? plain : null;
             int w, h;
-            Bitmap bmp = RenderLine(name, sub, Palette.AppColor, Glyph.Desktops, (index + 1).ToString(), scale, minW, wa, out w, out h);
+            Bitmap bmp = RenderLine(name, sub, Palette.AppColor, Glyph.Desktops, (index + 1).ToString(), scale, minW, wa, out w, out h, anyCustom);
             Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
             Present(bmp, pos.X, pos.Y);
         }
@@ -4099,7 +4105,7 @@ namespace W2DTrayController
                     // dezenter, weicher Schatten + Karte
                     int radius = S(14);
                     using (var sb = new SolidBrush(Color.FromArgb(shadowAlpha, 0, 0, 0)))
-                        for (int i = sh; i > 0; i -= 2)
+                        for (float i = sh; i > 0; i -= 2f * Math.Max(1f, s))   // Ringabstand mit der Skalierung (gleich dunkel auf jeder)
                             using (var p = Palette.Round(new RectangleF(card.X - i, card.Y - i + 2 * s, card.Width + i * 2, card.Height + i * 2), radius + i))
                                 g.FillPath(sb, p);
                     using (var p = Palette.Round(new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1, card.Height - 1), radius))
