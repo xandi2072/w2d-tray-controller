@@ -2720,6 +2720,35 @@ namespace W2DTrayController
             return true;
         }
 
+        // wie DrawFit, aber auf genau das Rechteck r gestreckt (Breite und Höhe getrennt) – für die Desktop-Nummer im Tray,
+        // die die volle Symbolhöhe nutzen soll
+        public static bool DrawStretch(Graphics g, string name, RectangleF r, Color c)
+        {
+            if (!Available) return false;
+            string ch;
+            int vs = VariantSize(name, Math.Min(r.Width, r.Height), out ch);
+            if (ch == null) return false;
+            using (var path = new GraphicsPath())
+            using (var b = new SolidBrush(c))
+            {
+                path.AddString(ch, Family, (int)FontStyle.Regular, vs > 0 ? vs : 24, new PointF(0, 0), StringFormat.GenericTypographic);
+                var bounds = path.GetBounds();
+                if (bounds.Width <= 0 || bounds.Height <= 0) return false;
+                using (var m = new Matrix())
+                {
+                    m.Translate(r.X, r.Y);
+                    m.Scale(r.Width / bounds.Width, r.Height / bounds.Height);
+                    m.Translate(-bounds.X, -bounds.Y);
+                    path.Transform(m);
+                }
+                var mode = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(b, path);
+                g.SmoothingMode = mode;
+            }
+            return true;
+        }
+
         public static bool Draw(Graphics g, string name, RectangleF r, Color c)
         {
             if (!Available) return false;
@@ -2936,21 +2965,22 @@ namespace W2DTrayController
         // Rückgabe: Umriss der Zahl zum Ausstanzen (null = ging nicht)
         static GraphicsPath DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
         {
-            int sliver = Math.Max(2, (int)Math.Round(size * 0.15)), gap = Math.Max(1, (int)Math.Round(size * 0.06));
-            int side = size - 2 * (sliver + gap);
-            int y0 = (size - side) / 2;
-            var center = new RectangleF(sliver + gap, y0, side, side);
-            if (!FluentIcons.DrawFit(g, "square_filled", center, fg, true)) return null;
+            // volle Symbolhöhe nutzen (Andi: „viel zu klein“ – vorher quadratisch, bei 150 % nur 14 von 24 px hoch):
+            // Mitte hochkant über die ganze Höhe, Ränder schmal (2 px, Abstand 1 px), Platz dafür immer reserviert
+            int sliver = Math.Max(2, (int)Math.Round(size * 0.09)), gap = 1;
+            int w = size - 2 * (sliver + gap);
+            var center = new RectangleF(sliver + gap, 0, w, size);
+            if (!FluentIcons.DrawStretch(g, "square_filled", center, fg)) return null;
             if (left)
             {
-                g.SetClip(new RectangleF(0, y0, sliver, side));
-                FluentIcons.DrawFit(g, "square_filled", new RectangleF(sliver - side, y0, side, side), fg, true);
+                g.SetClip(new RectangleF(0, 0, sliver, size));
+                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(sliver - w, 0, w, size), fg);
                 g.ResetClip();
             }
             if (right)
             {
-                g.SetClip(new RectangleF(size - sliver, y0, sliver, side));
-                FluentIcons.DrawFit(g, "square_filled", new RectangleF(size - sliver, y0, side, side), fg, true);
+                g.SetClip(new RectangleF(size - sliver, 0, sliver, size));
+                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(size - sliver, 0, w, size), fg);
                 g.ResetClip();
             }
             return NumberPath(number, center);
@@ -2960,7 +2990,8 @@ namespace W2DTrayController
         static GraphicsPath NumberPath(int number, RectangleF area)
         {
             string text = number.ToString(CultureInfo.InvariantCulture);
-            float px = area.Height * (text.Length == 1 ? 0.66f : 0.52f);
+            // so groß, wie die Fläche hergibt: Höhe begrenzt, bei zweistelligen Zahlen die Breite
+            float px = text.Length == 1 ? Math.Min(area.Height * 0.62f, area.Width * 0.95f) : Math.Min(area.Height * 0.52f, area.Width * 0.62f);
             var path = new GraphicsPath();
             using (var f = new Font("Segoe UI Semibold", px, GraphicsUnit.Pixel))
                 path.AddString(text, f.FontFamily, (int)FontStyle.Bold, px, new PointF(0, 0), StringFormat.GenericTypographic);
