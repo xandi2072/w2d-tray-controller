@@ -4081,7 +4081,8 @@ namespace W2DTrayController
     // =======================================================================
     sealed class DesktopPanel : Form
     {
-        const int TileW = 64, TileH = 44, Gap = 6, Pad = 12, FootH = 30, MaxCols = 8;
+        // Andi 26.12.: Kacheln größer (✕ hatte zu wenig Platz), Abstände zählen zur nächsten Kachel (kein Flackern unten)
+        const int TileW = 84, TileH = 56, Gap = 8, Pad = 14, FootH = 32, MaxCols = 8;
         List<DesktopInfo> desktops;
         int current;
         readonly Action<int> choose, remove;
@@ -4110,10 +4111,12 @@ namespace W2DTrayController
             desktops = list; current = cur;
             int n = list.Count + 1;
             int cols = Math.Min(n, MaxCols), rows = (n + cols - 1) / cols;
+            // Mindestbreite für die Zeile unten; Kacheln dann mittig
+            int rowW = cols * TileW + (cols - 1) * Gap, w = Math.Max(2 * Pad + rowW, 300), left = (w - rowW) / 2;
             tiles = new Rectangle[n];
             for (int i = 0; i < n; i++)
-                tiles[i] = new Rectangle(Dpi.S(Pad + (i % cols) * (TileW + Gap)), Dpi.S(Pad + (i / cols) * (TileH + Gap)), Dpi.S(TileW), Dpi.S(TileH));
-            ClientSize = new Size(Dpi.S(2 * Pad + cols * TileW + (cols - 1) * Gap), Dpi.S(Pad + rows * TileH + (rows - 1) * Gap + FootH));
+                tiles[i] = new Rectangle(Dpi.S(left + (i % cols) * (TileW + Gap)), Dpi.S(Pad + (i / cols) * (TileH + Gap)), Dpi.S(TileW), Dpi.S(TileH));
+            ClientSize = new Size(Dpi.S(w), Dpi.S(Pad + rows * TileH + (rows - 1) * Gap + FootH));
         }
 
         // nach dem Schließen eines Desktops: neue Liste, Panel bleibt offen (waagerecht mittig, unten bündig)
@@ -4130,7 +4133,7 @@ namespace W2DTrayController
         }
 
         // ✕ oben rechts in einer Desktop-Kachel (nur unter der Maus und nur, wenn es mehr als einen Desktop gibt)
-        Rectangle XRect(int i) { var t = tiles[i]; int z = Dpi.S(18); return new Rectangle(t.Right - z - Dpi.S(2), t.Y + Dpi.S(2), z, z); }
+        Rectangle XRect(int i) { var t = tiles[i]; int z = Dpi.S(22); return new Rectangle(t.Right - z - Dpi.S(4), t.Y + Dpi.S(4), z, z); }
         bool CanClose { get { return desktops.Count > 1; } }
         bool OverX(Point p) { int h = HitTest(p); return h >= 0 && CanClose && XRect(h).Contains(p); }
 
@@ -4165,10 +4168,16 @@ namespace W2DTrayController
         protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!IsDisposed) Close(); }
         protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); base.OnKeyDown(e); }
 
+        // Treffer inkl. halbem Abstand rundum – zwischen zwei Kacheln gilt die nähere, so springt die Zeile unten nicht
         int HitTest(Point p)
         {
+            int half = Dpi.S(Gap) / 2 + 1;
             for (int i = 0; i < tiles.Length; i++)
-                if (tiles[i].Contains(p)) return i < desktops.Count ? i : -1;
+            {
+                var r = tiles[i];
+                r.Inflate(half, half);
+                if (r.Contains(p)) return i < desktops.Count ? i : -1;
+            }
             return -2;
         }
 
@@ -4190,10 +4199,12 @@ namespace W2DTrayController
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
-            if (e.Button != MouseButtons.Left) return;
             int h = HitTest(e.Location);
             if (h == -2) return;
-            if (OverX(e.Location)) { remove(h); return; }   // Desktop schließen, Panel bleibt offen
+            // Rechtsklick auf eine Kachel schließt den Desktop ebenso wie das ✕ (Panel bleibt offen)
+            if (e.Button == MouseButtons.Right) { if (h >= 0 && CanClose) remove(h); return; }
+            if (e.Button != MouseButtons.Left) return;
+            if (OverX(e.Location)) { remove(h); return; }
             Close();
             if (h != current) choose(h);
         }
@@ -4227,13 +4238,13 @@ namespace W2DTrayController
                     // ✕ zum Schließen an der Kachel unter der Maus (Symbol aus dem Fluent-Set)
                     if (!isNew && hover == i && CanClose)
                     {
+                        // eigene kleine Schaltfläche: immer hinterlegt, über ihr kräftiger
                         var xr = XRect(i);
                         Color xc = hov || cur ? onUi : fore;
-                        if (hoverX)
-                            using (var p = Palette.Round(new RectangleF(xr.X, xr.Y, xr.Width, xr.Height), Dpi.S(4)))
-                            using (var b = new SolidBrush(Color.FromArgb(hov || cur ? 60 : 30, xc)))
-                                g.FillPath(b, p);
-                        int gs = Dpi.S(10);
+                        using (var p = Palette.Round(new RectangleF(xr.X, xr.Y, xr.Width, xr.Height), Dpi.S(5)))
+                        using (var b = new SolidBrush(Color.FromArgb(hoverX ? (hov || cur ? 90 : 55) : (hov || cur ? 45 : 22), xc)))
+                            g.FillPath(b, p);
+                        int gs = Dpi.S(12);
                         FluentIcons.DrawFit(g, "dismiss", new RectangleF(xr.X + (xr.Width - gs) / 2, xr.Y + (xr.Height - gs) / 2, gs, gs), xc, true);
                     }
                     if (cur)
