@@ -36,7 +36,7 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
 - **TrayApp**: WinEventHook EVENT_SYSTEM_MOVESIZESTART/END; während des Ziehens 15-ms-Timer prüft Auslösetaste
   (`Trigger`), Esc, Mauszeiger. Beim Loslassen über Kachel: 80 ms warten (Snap/FancyZones), WINDOWPLACEMENT vom
   Zieh-Beginn zurücksetzen, dann MoveViewToDesktop (+ optional SwitchDesktop).
-- **PickerOverlay**: NativeWindow, Layered Window (UpdateLayeredWindow), im Pro-Monitor-DPI-Thread-Kontext erzeugt
+- **PickerOverlay**: NativeWindow, Layered Window (UpdateLayeredWindow); Karten (Auswahl, Statusmeldung, Wechsel-Anzeige) voll deckend + `ClearTypeGridFit`, Textfelder auf ganzen Pixeln (Andi: Schrift unscharf), im Pro-Monitor-DPI-Thread-Kontext erzeugt
   und bedient (`Dpi.EnterPerMonitor`); Prozess selbst ist System-DPI (Menü).
 - **Hotkeys/HotkeyAction**: frei belegbar, je Aktion `<id>` (mitwechseln) und `<id>.stay` (Code +100); Standard (Andi 25.12.2026): nur rechts/links – Strg+Umschalt bzw. Strg+Alt+Umschalt, Desktop 1–9 frei. Hinweis gegeben: Strg+Umschalt+←/→ blockiert wortweises Markieren; Registry `HK.<id>` = "mods:vk" (mods = MOD_ALT 1/CONTROL 2/SHIFT 4/WIN 8), "" = nicht belegt. Test: Kürzel bei vorderem Einstellungen-Fenster → `SettingsForm.HotkeyPressed` (grüner Haken), belegt → `HotkeyBox.Taken` (oranges „!“)
 - **HotkeyBox** (aus AV, + Win über GetAsyncKeyState, Entf löscht); während der Aufnahme `RecordingChanged` → App meldet eigene Kürzel ab

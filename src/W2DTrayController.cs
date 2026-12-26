@@ -2530,7 +2530,7 @@ namespace W2DTrayController
             var g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : Palette.Window);
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             float u = Dpi.F;
             int colW = Width / 3, box = Dpi.S(40);   // Beschriftung bis zu zwei Zeilen (Zeilenumbruch in der Sprachdatei)
             Color app = Palette.AppColor, on = Palette.GlyphOn(app);
@@ -3222,7 +3222,8 @@ namespace W2DTrayController
             }
         }
 
-        // Karte mit dezentem, weichem Schatten (Maße wie in der AV-Statusmeldung); r = Kartenfläche ohne Schatten
+        // Karte mit dezentem, weichem Schatten (Maße wie in der AV-Statusmeldung); r = Kartenfläche ohne Schatten.
+        // Fläche voll deckend, damit die Schrift mit ClearType gezeichnet werden kann (auf durchsichtigem Grund nur Graustufen)
         protected static void DrawCard(Graphics g, RectangleF r, float radius)
         {
             bool dark = Palette.Dark;
@@ -3233,7 +3234,7 @@ namespace W2DTrayController
                         g.FillPath(sb, p);
             using (var p = Palette.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), radius))
             {
-                using (var b = new SolidBrush(dark ? Color.FromArgb(252, 38, 38, 38) : Color.FromArgb(252, 255, 255, 255))) g.FillPath(b, p);
+                using (var b = new SolidBrush(dark ? Color.FromArgb(255, 38, 38, 38) : Color.FromArgb(255, 255, 255, 255))) g.FillPath(b, p);
                 using (var pen = new Pen(dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0), 1f)) g.DrawPath(pen, p);
             }
         }
@@ -3318,7 +3319,7 @@ namespace W2DTrayController
                 using (var tmp = new Bitmap(1, 1))
                 using (var g = Graphics.FromImage(tmp))
                 {
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     ts = g.MeasureString(text, font, maxTextW);
                     if (sub != null) ss = g.MeasureString(sub, detailFont, maxTextW);
                 }
@@ -3334,7 +3335,7 @@ namespace W2DTrayController
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     g.Clear(Color.Transparent);
                     DrawCard(g, new RectangleF(sh, sh, cardW, cardH), radius);
                     float textTop = sh + (cardH - textBlockH) / 2f;
@@ -3389,7 +3390,7 @@ namespace W2DTrayController
                 using (var tmp = new Bitmap(1, 1))
                 using (var g = Graphics.FromImage(tmp))
                 {
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     nameSize = g.MeasureString(name, fName, Z(420));
                     for (int i = 0; i < n; i++)
                     {
@@ -3412,7 +3413,7 @@ namespace W2DTrayController
                 using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     g.Clear(Color.Transparent);
                     DrawCard(g, new RectangleF(sh, sh, cardW, cardH), Z(18));
                     float cx = sh + cardW / 2f, y = sh + pad;
@@ -3603,7 +3604,7 @@ namespace W2DTrayController
             if (w <= 0 || h <= 0) return;
             bool dark = Palette.Dark;
             // Farben wie Statuskarte (Fläche) und Kacheln im AV-Panel
-            Color bg = dark ? Color.FromArgb(252, 38, 38, 38) : Color.FromArgb(252, 255, 255, 255);
+            Color bg = dark ? Color.FromArgb(255, 38, 38, 38) : Color.FromArgb(255, 255, 255, 255);
             Color line = dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0);
             Color fore = Palette.Fore, dim = Palette.ForeDim;
             int shadowAlpha = dark ? 10 : 6;
@@ -3621,7 +3622,7 @@ namespace W2DTrayController
                 using (var left = new StringFormat())
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     g.Clear(Color.Transparent);
                     center.Alignment = StringAlignment.Center;
                     center.LineAlignment = StringAlignment.Center;
@@ -3680,8 +3681,10 @@ namespace W2DTrayController
                                     g.DrawPath(pen, p);
                                 }
                         }
-                        var numRect = new RectangleF(r.X, r.Y + S(4), r.Width, r.Height * 0.56f);
-                        var nameRect = new RectangleF(r.X + S(8), r.Y + r.Height * 0.56f, r.Width - S(16), r.Height * 0.3f);
+                        // Textfelder auf ganzen Pixeln (die Kachel selbst liegt für scharfe Rahmen auf x,5) – sonst wird die Schrift weich
+                        var ti = tiles[i];
+                        var numRect = new Rectangle(ti.X, ti.Y + S(4), ti.Width, (int)Math.Round(ti.Height * 0.56f));
+                        var nameRect = new Rectangle(ti.X + S(8), ti.Y + (int)Math.Round(ti.Height * 0.56f), ti.Width - S(16), (int)Math.Round(ti.Height * 0.3f));
                         using (var bt = new SolidBrush(tf))
                         using (var bd = new SolidBrush(td))
                         {
