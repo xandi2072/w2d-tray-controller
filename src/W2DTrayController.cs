@@ -2619,7 +2619,9 @@ namespace W2DTrayController
             "panel_right_contract:16=E8C1,20=E8C2,24=E8C3,28=F0A32",
             // Rahmen für die Desktop-Nummer im Tray (mittig ganz, Nachbarn angeschnitten)
             "square:12=EB73,16=EB74,20=EB75,24=EB76,28=EB77,32=EB78,48=EB79",
-            "important_filled:12=F4A4,16=F4A5,20=F4A6,24=F4A7,28=F0AF9,32=F0457"
+            "important_filled:12=F4A4,16=F4A5,20=F4A6,24=F4A7,28=F0AF9,32=F0457",
+            // gefüllter Rahmen für den aktuellen Desktop im Tray (Zahl wird ausgestanzt)
+            "square_filled:12=EB7C,16=EB7D,20=EB7E,24=EB7F,28=EB80,32=EB81,48=EB82"
         };
 
         static bool? loaded;
@@ -2902,14 +2904,20 @@ namespace W2DTrayController
         {
             Color fg = dark ? Color.White : Color.FromArgb(27, 27, 27);
             var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            GraphicsPath digits = null;
             using (var g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
-                if (number > 0 && DrawNumberIcon(g, number, left, right, size, fg))
-                {
-                    if (Settings.IconColored) ColorMath.Tint(bmp, dark);
-                    return bmp;
-                }
+                if (number > 0) digits = DrawNumberIcon(g, number, left, right, size, fg);
+            }
+            if (digits != null)
+            {
+                using (digits) KnockOut(bmp, digits);   // Zahl aus der gefüllten Fläche ausstanzen (Taskleiste scheint durch)
+                if (Settings.IconColored) ColorMath.Tint(bmp, dark);
+                return bmp;
+            }
+            using (var g = Graphics.FromImage(bmp))
+            {
                 // Hauptsymbol (Fluent) nach seinen Umrissen auf die volle Symbolfläche, auf ganze Pixel.
                 // Ersatz: Windows-Symbol „Aktive Anwendungen“
                 if (!FluentIcons.DrawFit(g, FluentIcons.DesktopGlyph, new RectangleF(0, 0, size, size), fg, true))
@@ -2923,15 +2931,16 @@ namespace W2DTrayController
             return bmp;
         }
 
-        // Rahmen (Fluent „square“) mit Zahl in der Mitte; Nachbar-Desktops als angeschnittener Rand desselben Rahmens.
-        // Der Platz für die Ränder bleibt immer frei, damit der mittlere Rahmen beim Wechseln nicht springt.
-        static bool DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
+        // Aktueller Desktop als gefüllte Fläche (Fluent „square_filled“), Nachbar-Desktops als angeschnittener Rand des
+        // Umriss-Rahmens („square“). Der Platz für die Ränder bleibt immer frei, damit die Mitte beim Wechseln nicht springt.
+        // Rückgabe: Umriss der Zahl zum Ausstanzen (null = ging nicht)
+        static GraphicsPath DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
         {
             int sliver = Math.Max(2, (int)Math.Round(size * 0.15)), gap = Math.Max(1, (int)Math.Round(size * 0.06));
             int side = size - 2 * (sliver + gap);
             int y0 = (size - side) / 2;
             var center = new RectangleF(sliver + gap, y0, side, side);
-            if (!FluentIcons.DrawFit(g, "square", center, fg, true)) return false;
+            if (!FluentIcons.DrawFit(g, "square_filled", center, fg, true)) return null;
             if (left)
             {
                 g.SetClip(new RectangleF(0, y0, sliver, side));
@@ -2944,29 +2953,56 @@ namespace W2DTrayController
                 FluentIcons.DrawFit(g, "square", new RectangleF(size - sliver, y0, side, side), fg, true);
                 g.ResetClip();
             }
-            DrawNumber(g, number, center, fg);
-            return true;
+            return NumberPath(number, center);
         }
 
-        // Zahl mittig in den Rahmen; zweistellig kleiner
-        static void DrawNumber(Graphics g, int number, RectangleF area, Color fg)
+        // Umriss der Zahl, mittig in area; zweistellig kleiner
+        static GraphicsPath NumberPath(int number, RectangleF area)
         {
             string text = number.ToString(CultureInfo.InvariantCulture);
             float px = area.Height * (text.Length == 1 ? 0.66f : 0.52f);
+            var path = new GraphicsPath();
             using (var f = new Font("Segoe UI Semibold", px, GraphicsUnit.Pixel))
-            using (var path = new GraphicsPath())
-            using (var b = new SolidBrush(fg))
-            {
                 path.AddString(text, f.FontFamily, (int)FontStyle.Bold, px, new PointF(0, 0), StringFormat.GenericTypographic);
-                var bounds = path.GetBounds();
-                if (bounds.Width <= 0) return;
+            var bounds = path.GetBounds();
+            if (bounds.Width > 0)
+            {
                 float dx = (float)Math.Round(area.X + (area.Width - bounds.Width) / 2f - bounds.X);
                 float dy = (float)Math.Round(area.Y + (area.Height - bounds.Height) / 2f - bounds.Y);
                 using (var m = new Matrix()) { m.Translate(dx, dy); path.Transform(m); }
-                var mode = g.SmoothingMode;
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                g.FillPath(b, path);
-                g.SmoothingMode = mode;
+            }
+            return path;
+        }
+
+        // Form aus dem Bild ausstanzen: Deckkraft dort (geglättet) auf 0 – dahinter scheint die Taskleiste durch
+        static void KnockOut(Bitmap bmp, GraphicsPath path)
+        {
+            int w = bmp.Width, h = bmp.Height;
+            using (var mask = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(mask))
+                using (var b = new SolidBrush(Color.White))
+                {
+                    g.Clear(Color.Transparent);
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.FillPath(b, path);
+                }
+                var rect = new Rectangle(0, 0, w, h);
+                var dst = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+                var src = mask.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                var a = new byte[dst.Stride * h];
+                var m = new byte[src.Stride * h];
+                Marshal.Copy(dst.Scan0, a, 0, a.Length);
+                Marshal.Copy(src.Scan0, m, 0, m.Length);
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int o = y * dst.Stride + x * 4, mo = y * src.Stride + x * 4;
+                        a[o + 3] = (byte)(a[o + 3] * (255 - m[mo + 3]) / 255);
+                    }
+                Marshal.Copy(a, 0, dst.Scan0, a.Length);
+                mask.UnlockBits(src);
+                bmp.UnlockBits(dst);
             }
         }
 
