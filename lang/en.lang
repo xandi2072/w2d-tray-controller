@@ -214,3 +214,4 @@ settings.drag.section = Keys while dragging
 settings.window = Window while dragging
 settings.shrink.label = Shrink
 settings.iconStyle.label = Style
+settings.tray.number.monitorInv = Screen with number (inverted)

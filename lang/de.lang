@@ -214,3 +214,4 @@ settings.drag.section = Tasten beim Ziehen
 settings.window = Fenster beim Ziehen
 settings.shrink.label = Verkleinern
 settings.iconStyle.label = Stil
+settings.tray.number.monitorInv = Bildschirm mit Nummer (invers)

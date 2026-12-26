@@ -409,8 +409,8 @@ namespace W2DTrayController
 
         // Tray-Symbol zeigt die Nummer des aktuellen Desktops (Bildschirm mit Zahl)
         // Desktop-Nummer im Tray-Symbol: aus / Satz 1 „Bildschirm“ (Rahmen mit Strich) / Satz 2 „Flächen“ (mit Nachbarn)
-        public const string NumberOff = "off", NumberMonitor = "monitor", NumberTiles = "tiles";
-        public static readonly string[] TrayNumberStyles = { NumberOff, NumberMonitor, NumberTiles };
+        public const string NumberOff = "off", NumberMonitor = "monitor", NumberMonitorInv = "monitorInv", NumberTiles = "tiles";
+        public static readonly string[] TrayNumberStyles = { NumberOff, NumberMonitor, NumberMonitorInv, NumberTiles };
         public static string TrayNumberStyle
         {
             get
@@ -2994,7 +2994,9 @@ namespace W2DTrayController
             using (var g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
-                if (number > 0 && Settings.TrayNumberStyle == Settings.NumberMonitor) stamp = DrawMonitorIcon(g, number, size, fg);
+                string ns = Settings.TrayNumberStyle;
+                if (number > 0 && ns == Settings.NumberMonitor) stamp = DrawMonitorIcon(g, number, size, fg, false);
+                else if (number > 0 && ns == Settings.NumberMonitorInv) digits = DrawMonitorIcon(g, number, size, fg, true);   // invers: Zahl ausgestanzt
                 else if (number > 0) digits = DrawNumberIcon(g, number, left, right, size, fg);
             }
             if (stamp != null)
@@ -3063,7 +3065,8 @@ namespace W2DTrayController
         // Satz 1 „Bildschirm“ (Andi, 26.12.2026): Rahmen wie der Umriss des App-Symbols mit kleinem Querstrich darunter –
         // im Aussehen von Fluent „tv“, aber auf die Symbolgröße abgestimmt (die Glyphe lässt bei 16 px innen nur 6 px Höhe),
         // Kanten auf ganzen Pixeln wie Satz 2. Rückgabe: Maske der Zahl zum Einfügen (ausgefüllt)
-        static Bitmap DrawMonitorIcon(Graphics g, int number, int size, Color fg)
+        // filled (Andi 26.12.: Inversvariante): Bildschirm ausgefüllt, Zahl wird ausgestanzt (Taskleiste scheint durch)
+        static Bitmap DrawMonitorIcon(Graphics g, int number, int size, Color fg, bool filled)
         {
             // Maße nach Andis Photoshop-Entwurf (16 px): Rahmen über die volle Breite 16 × 14, 1 px Abstand, Querstrich 10 px
             int stroke = size >= 24 ? 2 : 1, lineH = size >= 24 ? 2 : 1, gap = 1;
@@ -3081,7 +3084,8 @@ namespace W2DTrayController
             using (var ring = new GraphicsPath(FillMode.Alternate))
             {
                 using (var o = Palette.Round(outer, radius)) ring.AddPath(o, false);
-                using (var i = Palette.Round(inner, Math.Max(0.6f, radius - stroke))) ring.AddPath(i, false);
+                if (!filled)
+                    using (var i = Palette.Round(inner, Math.Max(0.6f, radius - stroke))) ring.AddPath(i, false);
                 g.FillPath(b, ring);
                 int lineW = (int)Math.Round(w * 0.625f);
                 if ((w - lineW) % 2 != 0) lineW++;   // mittig auf ganzen Pixeln
@@ -4253,7 +4257,7 @@ namespace W2DTrayController
             // Desktop-Nummer im Symbol: aus / Satz 1 (Bildschirm) / Satz 2 (Flächen mit Nachbarn)
             p.Controls.Add(SubLabel(L.T("settings.tray.number"), 16, y + 94));
             var trayNumber = new ModernDropDown { Location = new Point(16, y + 116), Width = Col };
-            trayNumber.SetItems(new[] { L.T("settings.tray.number.off"), L.T("settings.tray.number.monitor"), L.T("settings.tray.number.tiles") },
+            trayNumber.SetItems(new[] { L.T("settings.tray.number.off"), L.T("settings.tray.number.monitor"), L.T("settings.tray.number.monitorInv"), L.T("settings.tray.number.tiles") },
                 Math.Max(0, Array.IndexOf(Settings.TrayNumberStyles, Settings.TrayNumberStyle)));
             p.Controls.Add(trayNumber);
             trayNumber.SelectedIndexChanged += (s, e) =>
