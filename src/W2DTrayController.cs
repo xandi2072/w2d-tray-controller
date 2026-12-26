@@ -3092,7 +3092,9 @@ namespace W2DTrayController
         static Bitmap DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
         {
             int sliver = size >= 20 ? 3 : 2, gap = 1;
-            int top = (int)Math.Round(size * 0.11), h = size - 2 * top;
+            // Andi 26.12.: Fläche höher (16 px: 14 statt 12), Zahl gleich groß wie vorher → mehr Luft über und unter ihr
+            int oldTop = (int)Math.Round(size * 0.11), oldH = size - 2 * oldTop;
+            int top = Math.Max(1, (int)Math.Round(size * 0.05)), h = size - 2 * top;
             int w = size - 2 * (sliver + gap);
             float radius = Math.Max(1.2f, size * 0.08f);
             var oldSmooth = g.SmoothingMode;
@@ -3117,7 +3119,7 @@ namespace W2DTrayController
             }
             g.SmoothingMode = oldSmooth;
             g.PixelOffsetMode = oldOffset;
-            return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size, false, false, 0.92f);
+            return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size, false, false, 0.92f * oldH / h);
         }
 
         // Satz 1 „Bildschirm“ (Andi, 26.12.2026): Rahmen wie der Umriss des App-Symbols mit kleinem Querstrich darunter –
