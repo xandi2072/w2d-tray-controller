@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Meldungen in vier Größen: XS / S (Einzeiler, bei beiden Meldungen gleich), M / L (Statusmeldung größerer Einzeiler, Meldung beim Desktop-Wechsel großer Zweizeiler); bisherige Einstellungen werden übernommen
+- Hauptsymbol: Pfeil 1 Rasterpixel nach links
 - Linksklick aufs Tray-Symbol öffnet ein Desktop-Panel: Klick auf eine Kachel wechselt den Desktop, „+“ legt einen neuen an, Rechtsklick auf eine Kachel schließt den Desktop (Fenster wandern zum Nachbarn); Rechtsklick öffnet das Menü
 - Tray-Menü nur noch mit Schnelleinstellungen: Art der Desktop-Auswahl (gedrückt halten / antippen / immer beim Ziehen) mit Taste, „Danach zum Ziel-Desktop wechseln“, Tastenkürzel an/aus mit → / ←, Meldungen; „Neuer Desktop“, „Tastenkürzel bearbeiten“, „Mit Windows starten“ und „Über …“ nur noch in den Einstellungen
 - Einheitliche Begriffe: „zum Ziel-Desktop wechseln“ / „hier bleiben“ statt „mitwechseln“; „Meldung beim Desktop-Wechsel“; Beschreibung im Info-Fenster ohne feste Taste

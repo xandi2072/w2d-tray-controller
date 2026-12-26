@@ -378,12 +378,21 @@ namespace W2DTrayController
             get { string v = Get("MessagePosition", "mc"); return Array.IndexOf(MessagePositions, v) >= 0 ? v : "mc"; }
             set { Put("MessagePosition", value); }
         }
-        public static readonly string[] MessageSizes = { "s", "m", "l" };
+        // Größen beider Meldungen (Andi 26.12.): XS kleiner Einzeiler, S Einzeiler, M/L – Statusmeldung größerer Einzeiler,
+        // Meldung beim Desktop-Wechsel großer Zweizeiler. Statusmeldung bis 0.5 unter "MessageSize" mit s/m/l
+        // (= heute XS/S/L) – wird beim Lesen umgerechnet, neu unter "MessageSize2" gespeichert.
+        public static readonly string[] MessageSizes = { "xs", "s", "m", "l" };
         public static string MessageSize
         {
-            get { string v = Get("MessageSize", "s"); return Array.IndexOf(MessageSizes, v) >= 0 ? v : "s"; }
-            set { Put("MessageSize", value); }
+            get
+            {
+                string v = Get("MessageSize2", null);
+                if (v == null) { string old = Get("MessageSize", "s"); v = old == "m" ? "s" : old == "l" ? "l" : "xs"; }
+                return Array.IndexOf(MessageSizes, v) >= 0 ? v : "xs";
+            }
+            set { Put("MessageSize2", value); }
         }
+        public static float MessageScale { get { string v = MessageSize; return v == "l" ? 1.6f : v == "m" ? 1.45f : v == "s" ? 1.3f : 1f; } }
         public static int MessageDuration
         {
             get { return Math.Max(500, Math.Min(10000, GetInt("MessageDuration", 2000))); }
@@ -403,7 +412,7 @@ namespace W2DTrayController
         }
         public static string SwitchBannerSize
         {
-            get { string v = Get("SwitchBannerSize", "s"); return Array.IndexOf(MessageSizes, v) >= 0 ? v : "s"; }
+            get { string v = Get("SwitchBannerSize", "m"); return Array.IndexOf(MessageSizes, v) >= 0 ? v : "m"; }
             set { Put("SwitchBannerSize", value); }
         }
 
@@ -3446,6 +3455,66 @@ namespace W2DTrayController
 
         // Karte mit dezentem, weichem Schatten (Maße wie in der AV-Statusmeldung); r = Kartenfläche ohne Schatten.
         // Fläche voll deckend, damit die Schrift mit ClearType gezeichnet werden kann (auf durchsichtigem Grund nur Graustufen)
+        // Einzeiler-Karte (Statusmeldung; Meldung beim Desktop-Wechsel in XS/S): Farbfeld mit Symbol oder Zahl, Text,
+        // optional gedämpfte zweite Zeile. minTextW: Mindestbreite des Textes (gleich große Karte über alle Desktops)
+        protected static Bitmap RenderLine(string text, string sub, Color accent, Glyph glyph, string number, float scale, float minTextW,
+                                           Rectangle wa, out int w, out int h)
+        {
+            Func<float, int> Z = v => (int)Math.Round(v * Dpi.F * scale);
+            Bitmap bmp;
+            using (var font = new Font("Segoe UI Semibold", 14f * scale))
+            using (var detailFont = new Font("Segoe UI", 11.5f * scale))
+            using (var numFont = new Font("Segoe UI Semibold", 18f * scale))
+            {
+                SizeF ts, ss = SizeF.Empty;
+                int maxTextW = Math.Min(Z(440), wa.Width / 2);
+                using (var tmp = new Bitmap(1, 1))
+                using (var g = Graphics.FromImage(tmp))
+                {
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    ts = g.MeasureString(text, font, maxTextW);
+                    if (sub != null) ss = g.MeasureString(sub, detailFont, maxTextW);
+                }
+                float textW = Math.Max(minTextW, Math.Max(ts.Width, ss.Width));
+                int radius = Z(14), circle = Z(44), inset = Z(15);
+                float subGap = -Z(4);
+                float textBlockH = ts.Height + (sub != null ? subGap + ss.Height : 0);
+                int cardH = Math.Max(circle + 2 * inset, (int)Math.Ceiling(textBlockH) + 2 * Z(14));
+                int cardW = inset + circle + Z(14) + (int)Math.Ceiling(textW) + Z(13);
+                int sh = ShadowSize;
+                w = cardW + sh * 2; h = cardH + sh * 2;
+                bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                    g.Clear(Color.Transparent);
+                    DrawCard(g, new RectangleF(sh, sh, cardW, cardH), radius);
+                    float textTop = sh + (cardH - textBlockH) / 2f;
+                    var sq = new RectangleF(sh + inset, sh + (cardH - circle) / 2f, circle, circle);
+                    using (var b = new SolidBrush(accent))
+                    using (var p = Palette.Round(sq, Z(8)))
+                        g.FillPath(b, p);
+                    if (number != null)
+                        using (var b = new SolidBrush(Palette.GlyphOn(accent)))
+                            g.DrawString(number, numFont, b, new RectangleF(sq.X, sq.Y + Z(1), sq.Width, sq.Height), center);
+                    else
+                    {
+                        float gsz = 28 * Dpi.F * scale;
+                        Glyphs.Draw(g, glyph, new RectangleF(sq.X + (circle - gsz) / 2, sq.Y + (circle - gsz) / 2, gsz, gsz), Palette.GlyphOn(accent));
+                    }
+                    float tx = sq.Right + Z(14);
+                    using (var b = new SolidBrush(CardFore))
+                        g.DrawString(text, font, b, new RectangleF(tx, textTop, (float)Math.Ceiling(ts.Width) + 1, (float)Math.Ceiling(ts.Height) + 1));
+                    if (sub != null)
+                        using (var b = new SolidBrush(CardDim))
+                            g.DrawString(sub, detailFont, b, new RectangleF(tx, textTop + ts.Height + subGap, (float)Math.Ceiling(ss.Width) + 1, (float)Math.Ceiling(ss.Height) + 1));
+                }
+            }
+            return bmp;
+        }
+
         protected static void DrawCard(Graphics g, RectangleF r, float radius)
         {
             bool dark = Palette.Dark;
@@ -3526,55 +3595,10 @@ namespace W2DTrayController
     {
         public void ShowMessage(string text, string sub, Color accent, Glyph glyph)
         {
-            string sz = Settings.MessageSize;
-            float scale = sz == "l" ? 1.6f : sz == "m" ? 1.3f : 1f;
-            Func<float, int> Z = v => (int)Math.Round(v * Dpi.F * scale);
             Hold = Math.Max(300, Settings.MessageDuration - 500);
             var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-            Bitmap bmp;
             int w, h;
-            using (var font = new Font("Segoe UI Semibold", 14f * scale))
-            using (var detailFont = new Font("Segoe UI", 11.5f * scale))
-            {
-                SizeF ts, ss = SizeF.Empty;
-                int maxTextW = Math.Min(Z(440), wa.Width / 2);
-                using (var tmp = new Bitmap(1, 1))
-                using (var g = Graphics.FromImage(tmp))
-                {
-                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    ts = g.MeasureString(text, font, maxTextW);
-                    if (sub != null) ss = g.MeasureString(sub, detailFont, maxTextW);
-                }
-                float textW = Math.Max(ts.Width, ss.Width);
-                int radius = Z(14), circle = Z(44), inset = Z(15);
-                float subGap = -Z(4);
-                float textBlockH = ts.Height + (sub != null ? subGap + ss.Height : 0);
-                int cardH = Math.Max(circle + 2 * inset, (int)Math.Ceiling(textBlockH) + 2 * Z(14));
-                int cardW = inset + circle + Z(14) + (int)Math.Ceiling(textW) + Z(13);
-                int sh = ShadowSize;
-                w = cardW + sh * 2; h = cardH + sh * 2;
-                bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-                using (var g = Graphics.FromImage(bmp))
-                {
-                    g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    g.Clear(Color.Transparent);
-                    DrawCard(g, new RectangleF(sh, sh, cardW, cardH), radius);
-                    float textTop = sh + (cardH - textBlockH) / 2f;
-                    var sq = new RectangleF(sh + inset, sh + (cardH - circle) / 2f, circle, circle);
-                    using (var b = new SolidBrush(accent))
-                    using (var p = Palette.Round(sq, Z(8)))
-                        g.FillPath(b, p);
-                    float gsz = 28 * Dpi.F * scale;
-                    Glyphs.Draw(g, glyph, new RectangleF(sq.X + (circle - gsz) / 2, sq.Y + (circle - gsz) / 2, gsz, gsz), Palette.GlyphOn(accent));
-                    float tx = sq.Right + Z(14);
-                    using (var b = new SolidBrush(CardFore))
-                        g.DrawString(text, font, b, new RectangleF(tx, textTop, (float)Math.Ceiling(ts.Width) + 1, (float)Math.Ceiling(ts.Height) + 1));
-                    if (sub != null)
-                        using (var b = new SolidBrush(CardDim))
-                            g.DrawString(sub, detailFont, b, new RectangleF(tx, textTop + ts.Height + subGap, (float)Math.Ceiling(ss.Width) + 1, (float)Math.Ceiling(ss.Height) + 1));
-                }
-            }
+            Bitmap bmp = RenderLine(text, sub, accent, glyph, null, Settings.MessageScale, 0, wa, out w, out h);
             Point pos = Place(Settings.MessagePosition, w, h, wa);
             Present(bmp, pos.X, pos.Y);
         }
@@ -3586,11 +3610,40 @@ namespace W2DTrayController
     {
         public SwitchBanner() { FadeIn = 120; FadeOut = 280; }
 
+        // XS/S: Einzeiler wie die Statusmeldung (gleiche Maße), Nummer im Farbfeld, Name; eigener Name → „Desktop 2“ darunter.
+        // Breite und Höhe für alle Desktops gleich, damit die Karte beim schnellen Wechseln nicht hüpft
+        void ShowLine(int index, List<DesktopInfo> list, float scale)
+        {
+            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            int n = list == null ? 0 : list.Count;
+            string plain = L.T("desktop.name", index + 1);
+            string name = index >= 0 && index < n ? list[index].Name : plain;
+            bool anyCustom = false;
+            float minW = 0;
+            using (var font = new Font("Segoe UI Semibold", 14f * scale))
+            using (var tmp = new Bitmap(1, 1))
+            using (var g = Graphics.FromImage(tmp))
+            {
+                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+                for (int i = 0; i < n; i++)
+                {
+                    if (list[i].Name != L.T("desktop.name", i + 1)) anyCustom = true;
+                    minW = Math.Max(minW, g.MeasureString(list[i].Name, font, Math.Min((int)(440 * Dpi.F * scale), wa.Width / 2)).Width);
+                }
+            }
+            string sub = name != plain ? plain : anyCustom ? "\u00A0" : null;
+            int w, h;
+            Bitmap bmp = RenderLine(name, sub, Palette.AppColor, Glyph.Desktops, (index + 1).ToString(), scale, minW, wa, out w, out h);
+            Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
+            Present(bmp, pos.X, pos.Y);
+        }
+
         public void ShowDesktop(int index, List<DesktopInfo> list)
         {
             Hold = Math.Max(200, Settings.SwitchBannerDuration - FadeIn - FadeOut + 200);
             string sz = Settings.SwitchBannerSize;
-            float scale = sz == "s" ? 0.75f : sz == "l" ? 1.3f : 1f;
+            if (sz == "xs" || sz == "s") { ShowLine(index, list, sz == "s" ? 1.3f : 1f); return; }
+            float scale = sz == "l" ? 1.3f : 1f;
             float u = Dpi.F * scale;
             Func<float, int> Z = v => (int)Math.Round(v * u);
             var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -4895,7 +4948,7 @@ namespace W2DTrayController
             var position = new PositionPicker { Location = new Point(16, y + 22), Size = new Size(Col, 102), Value = getPos() };
             p.Controls.Add(SubLabel(L.T("settings.messages.size"), Col2, y));
             var size = new ModernDropDown { Location = new Point(Col2, y + 22), Width = Col };
-            size.SetItems(new[] { L.T("settings.messages.size.s"), L.T("settings.messages.size.m"), L.T("settings.messages.size.l") },
+            size.SetItems(new[] { L.T("settings.messages.size.xs"), L.T("settings.messages.size.s"), L.T("settings.messages.size.m"), L.T("settings.messages.size.l") },
                 Math.Max(0, Array.IndexOf(Settings.MessageSizes, getSize())));
             p.Controls.Add(SubLabel(L.T("settings.messages.duration"), Col2, y + 70));
             var durations = new List<string>();
@@ -5628,7 +5681,7 @@ namespace W2DTrayController
                     foreach (var a in Hotkeys.Actions) list.Add("HK." + a.Id);
                     names = list.ToArray();
                     break;
-                default: names = new[] { "Messages", "MessagePosition", "MessageSize", "MessageDuration",
+                default: names = new[] { "Messages", "MessagePosition", "MessageSize", "MessageSize2", "MessageDuration",
                                          "SwitchBanner", "SwitchBannerPosition", "SwitchBannerSize", "SwitchBannerDuration" }; break;
             }
             foreach (var n in names) Settings.Put(n, null);

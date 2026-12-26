@@ -219,3 +219,4 @@ vd.remove = Close desktop
 menu.expert = Advanced mode
 menu.noKey = no key
 menu.trigger.auto = Always while dragging
+settings.messages.size.xs = Very small

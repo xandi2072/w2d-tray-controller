@@ -219,3 +219,4 @@ vd.remove = Desktop schließen
 menu.expert = Expertenmodus
 menu.noKey = ohne Taste
 menu.trigger.auto = Immer beim Ziehen
+settings.messages.size.xs = Sehr klein
