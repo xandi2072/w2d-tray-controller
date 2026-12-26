@@ -4183,8 +4183,8 @@ namespace W2DTrayController
                 Math.Max(0, Array.IndexOf(modes, Settings.ThemeMode)));
             p.Controls.Add(theme);
 
-            int y = 100;
-            Separator(p, y - 12);
+            int y = 96;   // Auswahlen bis 68, dann 18 px bis zur Linie, Überschrift 10 px darunter
+            Separator(p, y - 10);
             // Abschnitt „Farbe“: links die Wahl, rechts wofür (alle Vorschauen in exakt derselben Farbe)
             p.Controls.Add(Header(L.T("settings.color"), 16, y));
             var color = new ColorSwatches { Location = new Point(16, y + 30), Custom = Settings.ColorCustom, Value = Settings.Color };
@@ -4197,15 +4197,16 @@ namespace W2DTrayController
             y += 140;   // Vorschau 30 + 92, dann 18 px bis zur Linie
             Separator(p, y - 10);
             p.Controls.Add(Header(L.T("settings.iconStyle"), 16, y));
-            var style = new ModernDropDown { Location = new Point(16, y + 28), Width = Col };
+            p.Controls.Add(SubLabel(L.T("settings.iconStyle.label"), 16, y + 30));
+            var style = new ModernDropDown { Location = new Point(16, y + 52), Width = Col };
             style.SetItems(new[] { L.T("settings.iconStyle.windows"), L.T("settings.iconStyle.flat"), L.T("settings.iconStyle.gloss") },
                 !Settings.IconColored ? 0 : Settings.IconEffect == Settings.EffectFlat ? 1 : 2);
             p.Controls.Add(style);
-            var tray = new TrayStripPreview { Location = new Point(Col2, y + 24), Size = new Size(Col, 64) };
+            var tray = new TrayStripPreview { Location = new Point(Col2, y + 52), Size = new Size(Col, 64) };
             p.Controls.Add(tray);
             // Desktop-Nummer im Symbol: aus / Satz 1 (Bildschirm) / Satz 2 (Flächen mit Nachbarn)
-            p.Controls.Add(SubLabel(L.T("settings.tray.number"), 16, y + 70));
-            var trayNumber = new ModernDropDown { Location = new Point(16, y + 92), Width = Col };
+            p.Controls.Add(SubLabel(L.T("settings.tray.number"), 16, y + 94));
+            var trayNumber = new ModernDropDown { Location = new Point(16, y + 116), Width = Col };
             trayNumber.SetItems(new[] { L.T("settings.tray.number.off"), L.T("settings.tray.number.monitor"), L.T("settings.tray.number.tiles") },
                 Math.Max(0, Array.IndexOf(Settings.TrayNumberStyles, Settings.TrayNumberStyle)));
             p.Controls.Add(trayNumber);
@@ -4215,7 +4216,7 @@ namespace W2DTrayController
                 app.RefreshTrayIcon();
                 tray.Invalidate();
             };
-            y += 152;   // Auswahl bis +124, dann 18 px bis zur Linie, Überschrift 10 px darunter (wie überall)
+            y += 176;   // Auswahl bis +148, dann 18 px bis zur Linie, Überschrift 10 px darunter (wie überall)
             Action usageInvalidate = () => { usage.Invalidate(); tray.Invalidate(); };
             Separator(p, y - 10);
             p.Controls.Add(Header(L.T("settings.startup"), 16, y));
@@ -4278,13 +4279,13 @@ namespace W2DTrayController
             heads[2].Visible = expert;
         }
 
-        // Kopf beider Seiten: Zeile A (Seite), B „Zwei Varianten“, C „mitwechseln“ (nur einfacher Modus) bzw. Erklärung
-        ToggleSwitch[] ModeRows(Panel p, string expertText, bool expert, bool follow, Action<bool> setExpert, Action<bool> setFollow, Action changed)
+        // Kopf beider Seiten: „Expertenmodus“, darunter „mitwechseln“ (nur einfacher Modus) bzw. Erklärung; y0 = Zeile des Expertenmodus
+        ToggleSwitch[] ModeRows(Panel p, int y0, string expertText, bool expert, bool follow, Action<bool> setExpert, Action<bool> setFollow, Action changed)
         {
-            var exp = new ToggleSwitch { Text = expertText, Checked = expert, Location = new Point(16, 44), Width = W - 32 };
-            var fol = new ToggleSwitch { Text = L.T("settings.followTarget"), Checked = follow, Location = new Point(16, 76), Width = W - 32 };
+            var exp = new ToggleSwitch { Text = expertText, Checked = expert, Location = new Point(16, y0), Width = W - 32 };
+            var fol = new ToggleSwitch { Text = L.T("settings.followTarget"), Checked = follow, Location = new Point(16, y0 + 32), Width = W - 32 };
             var expHint = new Label { Text = L.T("settings.expert.hint"), Tag = "dim", AutoSize = false, UseMnemonic = false,
-                                      TextAlign = ContentAlignment.MiddleLeft, Location = new Point(16, 72), Size = new Size(W - 32, 32) };
+                                      TextAlign = ContentAlignment.MiddleLeft, Location = new Point(16, y0 + 28), Size = new Size(W - 32, 32) };
             p.Controls.AddRange(new Control[] { exp, fol, expHint });
             Action apply = () => { fol.Visible = !exp.Checked; expHint.Visible = exp.Checked; };
             apply();
@@ -4293,34 +4294,15 @@ namespace W2DTrayController
             return new[] { exp, fol };
         }
 
-        // ---------- Seite „Ziehen“: Tasten (einfach oder zwei Varianten), Position der Auswahl, Verkleinern, Kachel ----------
+        // ---------- Seite „Ziehen“ in drei Blöcken: 1. Desktop-Auswahl, 2. Tasten beim Ziehen, 3. Fenster beim Ziehen ----------
+        // Jeder Block: Überschrift, Unterbeschriftungen nebeneinander (Spalte 1 / Spalte 2), Erklärung einzeilig darunter.
+        // Linien nur zwischen den Blöcken: 18 px unter dem Inhalt, Überschrift 10 px unter der Linie.
+        readonly ToolTip dragTip = new ToolTip { AutoPopDelay = 20000, InitialDelay = 400 };
+
         void BuildDrag(Panel p)
         {
-            p.Controls.Add(new Label { Text = L.T("settings.drag.intro"), Tag = "dim", AutoSize = false, UseMnemonic = false,
-                                       TextAlign = ContentAlignment.MiddleLeft, Location = new Point(16, 8), Size = new Size(W - 32, 32) });
-            Label[] heads = null;
-            ModeRows(p, L.T("settings.expert.drag"), Settings.DragExpert, Settings.FollowDrag, v => Settings.DragExpert = v, v => Settings.FollowDrag = v,
-                     () => { SetExpertHeads(heads, Settings.DragExpert); dragStay.Visible = dragStayNote.Visible = Settings.DragExpert; UpdateDragNotes(); });
-            Separator(p, TableTop - 10);
-            heads = ColumnHeads(p, L.T("settings.drag.keys"), TableTop);
-            int y = TableTop + 30;
-            p.Controls.Add(new Label { Text = L.T("settings.drag.combo"), AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft,
-                                       Location = new Point(16, y), Size = new Size(BoxX1 - 24, 32) });
-            dragFollow = new DragKeyBox { Location = new Point(BoxX1, y), Width = BoxW };
-            dragStay = new DragKeyBox { Location = new Point(BoxX2, y), Width = BoxW };
-            dragFollow.SetMask(Settings.DragFollow);
-            dragStay.SetMask(Settings.DragStay);
-            dragFollowNote = new Label { Tag = "dim", AutoSize = false, UseMnemonic = false, Location = new Point(BoxX1, y + 36), Size = new Size(BoxW, 36) };
-            dragStayNote = new Label { Tag = "dim", AutoSize = false, UseMnemonic = false, Location = new Point(BoxX2, y + 36), Size = new Size(BoxW, 36) };
-            p.Controls.AddRange(new Control[] { dragFollow, dragStay, dragFollowNote, dragStayNote });
-            SetExpertHeads(heads, Settings.DragExpert);
-            dragStay.Visible = dragStayNote.Visible = Settings.DragExpert;
-            UpdateDragNotes();
-            y = AddHint(p, L.T("settings.drag.hint"), y + 78);
-
-            y += 18;
-            Separator(p, y - 10);
-            // Abschnitt „Desktop-Auswahl“: wann sie erscheint, wie groß sie ist, wo sie steht
+            // ===== 1. Desktop-Auswahl: wann sie erscheint, wie groß sie ist, wo sie steht =====
+            int y = 8;
             p.Controls.Add(Header(L.T("settings.picker"), 16, y));
             p.Controls.Add(SubLabel(L.T("settings.picker.trigger"), 16, y + 30));
             var trigger = new ModernDropDown { Location = new Point(16, y + 52), Width = Col };
@@ -4334,21 +4316,12 @@ namespace W2DTrayController
             p.Controls.Add(psize);
             AddHint(p, L.T("settings.picker.trigger.hint." + Settings.PickerTrigger), y + 90);
             var triggerHint = (Label)p.Controls[p.Controls.Count - 1];
-            // Erklärung wechselt mit der Auswahl: Höhe nach dem längsten der drei Texte, damit nichts springt oder abschneidet
+            // Erklärung wechselt mit der Auswahl: Höhe nach dem längsten der drei Texte (normal eine Zeile), damit nichts springt
             int hintH = 0;
             foreach (var t in Settings.PickerTriggers)
                 hintH = Math.Max(hintH, Dpi.Logical(TextRenderer.MeasureText(L.T("settings.picker.trigger.hint." + t), Font, new Size(Dpi.S(W - 32), 0), TextFormatFlags.WordBreak).Height) + 4);
             triggerHint.Height = hintH;
-            int th = y + 90 + hintH;
-            trigger.SelectedIndexChanged += (s, e) =>
-            {
-                Settings.PickerTrigger = Settings.PickerTriggers[trigger.SelectedIndex];
-                triggerHint.Text = L.T("settings.picker.trigger.hint." + Settings.PickerTrigger);
-                UpdateDragNotes();   // „immer beim Ziehen“: Taste für „mitwechseln“ nicht nötig → ausgegraut
-            };
-            psize.SelectedIndexChanged += (s, e) => { Settings.PickerSize = Settings.PickerSizes[psize.SelectedIndex]; app.PreviewPicker(); };
-            psize.Reselected += (s, e) => app.PreviewPicker();
-            y = th + 4;
+            y = y + 90 + hintH + 4;
             p.Controls.Add(SubLabel(L.T("settings.pickerPos"), 16, y));
             y -= 4;
             string[] posNames = { L.T("settings.pickerPos.top"), L.T("settings.pickerPos.center"), L.T("settings.pickerPos.bottom"), L.T("settings.pickerPos.mouse") };
@@ -4373,21 +4346,57 @@ namespace W2DTrayController
                 // Klick auf die schon gewählte Position zeigt die Vorschau nochmal (wie bei den Meldungen)
                 radios[i].Click += (s, e) => { if (Settings.PickerPosition == Settings.PickPositions[idx]) app.PreviewPicker(); };
             }
+            trigger.SelectedIndexChanged += (s, e) =>
+            {
+                Settings.PickerTrigger = Settings.PickerTriggers[trigger.SelectedIndex];
+                triggerHint.Text = L.T("settings.picker.trigger.hint." + Settings.PickerTrigger);
+                UpdateDragNotes();   // „immer beim Ziehen“: Taste für „mitwechseln“ nicht nötig → ausgegraut
+            };
+            psize.SelectedIndexChanged += (s, e) => { Settings.PickerSize = Settings.PickerSizes[psize.SelectedIndex]; app.PreviewPicker(); };
+            psize.Reselected += (s, e) => app.PreviewPicker();
 
+            // ===== 2. Tasten beim Ziehen: Expertenmodus, „mitwechseln“, Tabelle mit Konflikt-Hinweisen =====
             y += 86;   // Auswahlknöpfe, dann 18 px bis zur Linie
             Separator(p, y - 10);
-            p.Controls.Add(Header(L.T("settings.shrink"), 16, y));
-            var shrink = new ModernDropDown { Location = new Point(16, y + 28), Width = Col };
+            p.Controls.Add(Header(L.T("settings.drag.section"), 16, y));
+            Label[] heads = null;
+            ModeRows(p, y + 30, L.T("settings.expert.drag"), Settings.DragExpert, Settings.FollowDrag, v => Settings.DragExpert = v, v => Settings.FollowDrag = v,
+                     () => { SetExpertHeads(heads, Settings.DragExpert); dragStay.Visible = dragStayNote.Visible = Settings.DragExpert; UpdateDragNotes(); });
+            y += 108;
+            heads = ColumnHeads(p, L.T("settings.drag.keys"), y);
+            y += 30;
+            p.Controls.Add(new Label { Text = L.T("settings.drag.combo"), AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft,
+                                       Location = new Point(16, y), Size = new Size(BoxX1 - 24, 32) });
+            dragFollow = new DragKeyBox { Location = new Point(BoxX1, y), Width = BoxW };
+            dragStay = new DragKeyBox { Location = new Point(BoxX2, y), Width = BoxW };
+            dragFollow.SetMask(Settings.DragFollow);
+            dragStay.SetMask(Settings.DragStay);
+            // Bedienhilfe als Tooltip an den Feldern statt als langer Text
+            dragTip.SetToolTip(dragFollow, L.T("settings.drag.hint"));
+            dragTip.SetToolTip(dragStay, L.T("settings.drag.hint"));
+            dragFollowNote = new Label { Tag = "dim", AutoSize = false, UseMnemonic = false, Location = new Point(BoxX1, y + 36), Size = new Size(BoxW, 36) };
+            dragStayNote = new Label { Tag = "dim", AutoSize = false, UseMnemonic = false, Location = new Point(BoxX2, y + 36), Size = new Size(BoxW, 36) };
+            p.Controls.AddRange(new Control[] { dragFollow, dragStay, dragFollowNote, dragStayNote });
+            SetExpertHeads(heads, Settings.DragExpert);
+            dragStay.Visible = dragStayNote.Visible = Settings.DragExpert;
+            UpdateDragNotes();
+
+            // ===== 3. Fenster beim Ziehen: Verkleinern + Größe, Erklärung, Kachel „Neuer Desktop“ =====
+            y += 90;   // Feld + Hinweise (bis +72), dann 18 px bis zur Linie
+            Separator(p, y - 10);
+            p.Controls.Add(Header(L.T("settings.window"), 16, y));
+            p.Controls.Add(SubLabel(L.T("settings.shrink.label"), 16, y + 30));
+            var shrink = new ModernDropDown { Location = new Point(16, y + 52), Width = Col };
             shrink.SetItems(new[] { L.T("settings.shrink.off"), L.T("settings.shrink.picker"), L.T("settings.shrink.tile") },
                 Math.Max(0, Array.IndexOf(Settings.ShrinkModes, Settings.ShrinkMode)));
             p.Controls.Add(shrink);
-            // rechts daneben: Größe des verkleinerten Fensters; Erklärung darunter über die volle Breite
-            var shrinkSize = new ModernDropDown { Location = new Point(Col2, y + 28), Width = Col };
+            p.Controls.Add(SubLabel(L.T("settings.picker.size"), Col2, y + 30));
+            var shrinkSize = new ModernDropDown { Location = new Point(Col2, y + 52), Width = Col };
             shrinkSize.SetItems(new[] { L.T("settings.shrink.size.xs"), L.T("settings.shrink.size.s"), L.T("settings.shrink.size.m") },
                 Math.Max(0, Array.IndexOf(Settings.ShrinkSizes, Settings.ShrinkSize)));
             shrinkSize.Enabled = Settings.ShrinkMode != Settings.ShrinkOff;
             p.Controls.Add(shrinkSize);
-            int hy = AddHint(p, L.T("settings.shrink.hint"), y + 68);
+            y = AddHint(p, L.T("settings.shrink.hint"), y + 90);
             shrink.SelectedIndexChanged += (s, e) =>
             {
                 Settings.ShrinkMode = Settings.ShrinkModes[shrink.SelectedIndex];
@@ -4395,11 +4404,9 @@ namespace W2DTrayController
             };
             shrinkSize.SelectedIndexChanged += (s, e) => Settings.ShrinkSize = Settings.ShrinkSizes[shrinkSize.SelectedIndex];
 
-            y = hy + 22;
-            Separator(p, y - 10);
-            var newTile = new ToggleSwitch { Text = L.T("settings.newTile"), Checked = Settings.ShowNewTile, Location = new Point(16, y + 6), Width = W - 32 };
+            var newTile = new ToggleSwitch { Text = L.T("settings.newTile"), Checked = Settings.ShowNewTile, Location = new Point(16, y + 10), Width = W - 32 };
             p.Controls.Add(newTile);
-            p.Height = y + 44;
+            p.Height = y + 50;
 
             dragFollow.Changed += (s, e) => { Settings.DragFollow = dragFollow.Mask; UpdateDragNotes(); };
             dragStay.Changed += (s, e) => { Settings.DragStay = dragStay.Mask; UpdateDragNotes(); };
@@ -4441,7 +4448,7 @@ namespace W2DTrayController
             p.Controls.Add(on);
             Label[] heads = null;
             var stayBoxes = new List<HotkeyBox>();
-            ModeRows(p, L.T("settings.expert.keys"), Settings.KeysExpert, Settings.FollowKeys, v => Settings.KeysExpert = v, v => Settings.FollowKeys = v,
+            ModeRows(p, 44, L.T("settings.expert.keys"), Settings.KeysExpert, Settings.FollowKeys, v => Settings.KeysExpert = v, v => Settings.FollowKeys = v,
                      () =>
                      {
                          SetExpertHeads(heads, Settings.KeysExpert);
@@ -4449,7 +4456,6 @@ namespace W2DTrayController
                          app.ApplyHotkeys(false);
                          UpdateTaken();
                      });
-            Separator(p, TableTop - 10);
             heads = ColumnHeads(p, L.T("settings.keys.header"), TableTop);
             SetExpertHeads(heads, Settings.KeysExpert);
             int y = TableTop + 30;
@@ -4529,9 +4535,9 @@ namespace W2DTrayController
                 app.PreviewMessage);
             msg.CheckedChanged += (s, e) => { Settings.Messages = msg.Checked; if (msg.Checked) app.PreviewMessage(); };
 
-            // Abschnittswechsel mit Luft: Linie 18 px unter dem Positionsfeld, Überschrift 12 px darunter
-            y += 24;
-            Separator(p, y - 12);
+            // Abschnittswechsel wie überall: Linie 18 px unter dem Positionsfeld, Überschrift 10 px darunter
+            y += 22;
+            Separator(p, y - 10);
             var banner = new ToggleSwitch { Text = L.T("settings.switch.show"), Checked = Settings.SwitchBanner, Width = W - 32 };
             y = MessageBlock(p, y, L.T("settings.switch"), banner,
                 () => Settings.SwitchBannerPosition, v => Settings.SwitchBannerPosition = v,
@@ -4549,9 +4555,9 @@ namespace W2DTrayController
                          Func<int> getDuration, Action<int> setDuration, int durationSteps, Action preview)
         {
             p.Controls.Add(Header(title, 16, y));
-            toggle.Location = new Point(16, y + 32);
+            toggle.Location = new Point(16, y + 30);
             p.Controls.Add(toggle);
-            y += 68;
+            y += 66;
             p.Controls.Add(SubLabel(L.T("settings.messages.position"), 16, y));
             var position = new PositionPicker { Location = new Point(16, y + 22), Size = new Size(Col, 102), Value = getPos() };
             p.Controls.Add(SubLabel(L.T("settings.messages.size"), Col2, y));
