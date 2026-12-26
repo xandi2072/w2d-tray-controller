@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Desktop-Nummer im Tray mit zwei Symbolsätzen: Satz 1 „Bildschirm“ (Rahmen mit Querstrich, Zahl darin), Satz 2 „Flächen mit Nachbarn“ (bisherige Form) – Auswahl in den Einstellungen
 - Desktop-Auswahl: Kachel des aktuellen Desktops ist kein Ziel mehr (gedämpft, Loslassen darüber = normales Ablegen statt Zurückspringen)
 - Schärfere Schrift in Desktop-Auswahl, Statusmeldung und Wechsel-Anzeige (ClearType auf voll deckender Karte)
 - Neuer Name: **Window2Desktop Tray Controller**, kurz **W2D Tray Controller** (vorher „Desktop-Werfer“) – EXE `W2DTrayController.exe`,

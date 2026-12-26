@@ -407,7 +407,20 @@ namespace W2DTrayController
         public static string ColorCustom { get { return Get("ColorCustom", null); } set { Put("ColorCustom", value); } }
 
         // Tray-Symbol zeigt die Nummer des aktuellen Desktops (Bildschirm mit Zahl)
-        public static bool TrayNumber { get { return GetBool("TrayNumber", false); } set { PutBool("TrayNumber", value); } }
+        // Desktop-Nummer im Tray-Symbol: aus / Satz 1 „Bildschirm“ (Rahmen mit Strich) / Satz 2 „Flächen“ (mit Nachbarn)
+        public const string NumberOff = "off", NumberMonitor = "monitor", NumberTiles = "tiles";
+        public static readonly string[] TrayNumberStyles = { NumberOff, NumberMonitor, NumberTiles };
+        public static string TrayNumberStyle
+        {
+            get
+            {
+                string v = Get("TrayNumberStyle", null);
+                if (v == null) v = Get("TrayNumber", "0") == "1" ? NumberTiles : NumberOff;   // bis 0.5: Schalter = heutiger Satz 2
+                return Array.IndexOf(TrayNumberStyles, v) >= 0 ? v : NumberOff;
+            }
+            set { Put("TrayNumberStyle", value); Put("TrayNumber", null); }
+        }
+        public static bool TrayNumber { get { return TrayNumberStyle != NumberOff; } }
 
         public static bool FirstRunDone { get { return GetBool("FirstRunDone", false); } set { PutBool("FirstRunDone", value); } }
 
@@ -2933,11 +2946,18 @@ namespace W2DTrayController
         {
             Color fg = dark ? Color.White : Color.FromArgb(27, 27, 27);
             var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
-            Bitmap digits = null;
+            Bitmap digits = null, stamp = null;
             using (var g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
-                if (number > 0) digits = DrawNumberIcon(g, number, left, right, size, fg);
+                if (number > 0 && Settings.TrayNumberStyle == Settings.NumberMonitor) stamp = DrawMonitorIcon(g, number, size, fg);
+                else if (number > 0) digits = DrawNumberIcon(g, number, left, right, size, fg);
+            }
+            if (stamp != null)
+            {
+                using (stamp) Stamp(bmp, stamp, fg);   // Zahl in den Rahmen (ausgefüllt)
+                if (Settings.IconColored) ColorMath.Tint(bmp, dark);
+                return bmp;
             }
             if (digits != null)
             {
@@ -2994,6 +3014,63 @@ namespace W2DTrayController
             g.SmoothingMode = oldSmooth;
             g.PixelOffsetMode = oldOffset;
             return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size);
+        }
+
+        // Satz 1 „Bildschirm“ (Andi, 26.12.2026): Rahmen wie der Umriss des App-Symbols mit kleinem Querstrich darunter –
+        // im Aussehen von Fluent „tv“, aber auf die Symbolgröße abgestimmt (die Glyphe lässt bei 16 px innen nur 6 px Höhe),
+        // Kanten auf ganzen Pixeln wie Satz 2. Rückgabe: Maske der Zahl zum Einfügen (ausgefüllt)
+        static Bitmap DrawMonitorIcon(Graphics g, int number, int size, Color fg)
+        {
+            int stroke = size >= 24 ? 2 : 1, lineH = size >= 24 ? 2 : 1, gap = 1;
+            int inset = Math.Max(1, (int)Math.Round(size * 0.06)), top = Math.Max(1, (int)Math.Round(size * 0.07));
+            int w = size - 2 * inset;
+            int frameH = size - 2 * top - gap - lineH;
+            float radius = Math.Max(1.4f, size * 0.12f);
+            var outer = new RectangleF(inset, top, w, frameH);
+            var inner = new RectangleF(inset + stroke, top + stroke, w - 2 * stroke, frameH - 2 * stroke);
+            var oldSmooth = g.SmoothingMode;
+            var oldOffset = g.PixelOffsetMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;   // ganze Koordinaten = Pixelkanten → gerade Kanten scharf
+            using (var b = new SolidBrush(fg))
+            using (var ring = new GraphicsPath(FillMode.Alternate))
+            {
+                using (var o = Palette.Round(outer, radius)) ring.AddPath(o, false);
+                using (var i = Palette.Round(inner, Math.Max(0.6f, radius - stroke))) ring.AddPath(i, false);
+                g.FillPath(b, ring);
+                int lineW = (int)Math.Round(w * 0.56f);
+                if ((w - lineW) % 2 != 0) lineW++;   // mittig auf ganzen Pixeln
+                g.FillRectangle(b, inset + (w - lineW) / 2, top + frameH + gap, lineW, lineH);
+            }
+            g.SmoothingMode = oldSmooth;
+            g.PixelOffsetMode = oldOffset;
+            var area = new Rectangle(inset + stroke, top + stroke, w - 2 * stroke, frameH - 2 * stroke);
+            return DigitMask(number, area, size);
+        }
+
+        // Maske in Vordergrundfarbe ins Bild setzen (Deckkraft = Maximum aus Bild und Maske)
+        static void Stamp(Bitmap bmp, Bitmap mask, Color fg)
+        {
+            int w = bmp.Width, h = bmp.Height;
+            var rect = new Rectangle(0, 0, w, h);
+            var dst = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            var src = mask.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var a = new byte[dst.Stride * h];
+            var m = new byte[src.Stride * h];
+            Marshal.Copy(dst.Scan0, a, 0, a.Length);
+            Marshal.Copy(src.Scan0, m, 0, m.Length);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int o = y * dst.Stride + x * 4, mo = y * src.Stride + x * 4;
+                    byte ma = m[mo + 3];
+                    if (ma == 0) continue;
+                    a[o] = fg.B; a[o + 1] = fg.G; a[o + 2] = fg.R;
+                    a[o + 3] = Math.Max(a[o + 3], ma);
+                }
+            Marshal.Copy(a, 0, dst.Scan0, a.Length);
+            mask.UnlockBits(src);
+            bmp.UnlockBits(dst);
         }
 
         // Zahl als Maske: mit Rasterausrichtung der Schrift gezeichnet (scharfe Striche), nach dem sichtbaren Umriss
@@ -4094,10 +4171,19 @@ namespace W2DTrayController
             p.Controls.Add(style);
             var tray = new TrayStripPreview { Location = new Point(Col2, y + 24), Size = new Size(Col, 64) };
             p.Controls.Add(tray);
-            var trayNumber = new ToggleSwitch { Text = L.T("settings.tray.number"), Checked = Settings.TrayNumber, Location = new Point(16, y + 72), Width = Col };
+            // Desktop-Nummer im Symbol: aus / Satz 1 (Bildschirm) / Satz 2 (Flächen mit Nachbarn)
+            p.Controls.Add(SubLabel(L.T("settings.tray.number"), 16, y + 70));
+            var trayNumber = new ModernDropDown { Location = new Point(16, y + 92), Width = Col };
+            trayNumber.SetItems(new[] { L.T("settings.tray.number.off"), L.T("settings.tray.number.monitor"), L.T("settings.tray.number.tiles") },
+                Math.Max(0, Array.IndexOf(Settings.TrayNumberStyles, Settings.TrayNumberStyle)));
             p.Controls.Add(trayNumber);
-            trayNumber.CheckedChanged += (s, e) => { Settings.TrayNumber = trayNumber.Checked; app.RefreshTrayIcon(); tray.Invalidate(); };
-            y += 124;   // Schalter unter der Auswahl (bis +96), dann 18 px bis zur Linie, Überschrift 10 px darunter (wie überall)
+            trayNumber.SelectedIndexChanged += (s, e) =>
+            {
+                Settings.TrayNumberStyle = Settings.TrayNumberStyles[trayNumber.SelectedIndex];
+                app.RefreshTrayIcon();
+                tray.Invalidate();
+            };
+            y += 152;   // Auswahl bis +124, dann 18 px bis zur Linie, Überschrift 10 px darunter (wie überall)
             Action usageInvalidate = () => { usage.Invalidate(); tray.Invalidate(); };
             Separator(p, y - 10);
             p.Controls.Add(Header(L.T("settings.startup"), 16, y));
@@ -5041,7 +5127,7 @@ namespace W2DTrayController
             string[] names;
             switch (page)
             {
-                case 0: names = new[] { "ThemeMode", "IconLook", "IconEffect", "Color", "ColorCustom", "TrayNumber" }; break;   // eigene Farbe wieder neutral („+“)
+                case 0: names = new[] { "ThemeMode", "IconLook", "IconEffect", "Color", "ColorCustom", "TrayNumber", "TrayNumberStyle" }; break;   // eigene Farbe wieder neutral („+“)
                 case 1: names = new[] { "DragFollow", "DragStay", "DragExpert", "FollowDrag", "PickerTrigger", "PickerSize", "PickerPosition", "ShrinkMode", "ShrinkSize", "ShowNewTile" }; break;
                 case 2:
                     var list = new List<string> { "Hotkeys", "KeysExpert", "FollowKeys" };
