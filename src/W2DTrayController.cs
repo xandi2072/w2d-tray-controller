@@ -1283,7 +1283,7 @@ namespace W2DTrayController
                 {
                     full.Offset(0, TextNudge(f));
                     bool main = mi == null || e.Text == mi.Text;
-                    Color c = hi != null || e.Item.Enabled ? Fore : Disabled;
+                    Color c = hi != null ? (hi.Dim ? Disabled : Fore) : e.Item.Enabled ? Fore : Disabled;
                     if (main) { TextRenderer.DrawText(e.Graphics, e.Text, f, full, c, flags); return; }
                     if (string.IsNullOrEmpty(note)) return;
                     int top = full.Y + (full.Height - FontMetrics.Height(f)) / 2 + FontMetrics.Ascent(f) - FontMetrics.Ascent(e.TextFont);
@@ -1426,6 +1426,7 @@ namespace W2DTrayController
     {
         public string Note;
         public bool Bold = true;
+        public bool Dim;   // Zwischenüberschrift: normale Schrift, gedämpft
 
         public HeaderMenuItem(string text, string note) : base(text)
         {
@@ -5252,7 +5253,9 @@ namespace W2DTrayController
         int watchRetryAt;
 
         ToolStripMenuItem miHotkeys, miMessages, miBanner, miFollowDrag, miFollowKeys;
-        NoteMenuItem miDragFollow, miDragStay, miKeyRight, miKeyLeft;
+        NoteMenuItem miDragFollow, miDragStay, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay;
+        ToolStripMenuItem miDragExpert, miKeysExpert;
+        HeaderMenuItem miKeysFollowHead, miKeysStayHead;
         NoteMenuItem[] miTrigger;
         DesktopPanel panel;
         DateTime panelClosed = DateTime.MinValue;
@@ -5325,8 +5328,15 @@ namespace W2DTrayController
             miHotkeys = MakeSwitch(L.T("menu.hotkeys"), () => { Settings.HotkeysEnabled = !Settings.HotkeysEnabled; ApplyHotkeys(true); });
             miKeyRight = new NoteMenuItem(Hotkeys.ById("right").Label, "");
             miKeyLeft = new NoteMenuItem(Hotkeys.ById("left").Label, "");
-            miKeyRight.Click += (s, e) => ShowSettings(2);
-            miKeyLeft.Click += (s, e) => ShowSettings(2);
+            miKeyRightStay = new NoteMenuItem(Hotkeys.ById("right").Label, "");
+            miKeyLeftStay = new NoteMenuItem(Hotkeys.ById("left").Label, "");
+            foreach (var k in new[] { miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay }) k.Click += (s, e) => ShowSettings(2);
+            // Expertenmodus: Zwischenüberschriften, was die beiden Kürzel-Paare tun
+            miKeysFollowHead = new HeaderMenuItem(L.T("menu.dragFollow"), null) { Bold = false, Dim = true };
+            miKeysStayHead = new HeaderMenuItem(L.T("menu.dragStay"), null) { Bold = false, Dim = true };
+            // Expertenmodus je Abschnitt direkt im Menü umschaltbar – zeigt zugleich, in welchem Modus man ist
+            miDragExpert = MakeSwitch(L.T("menu.expert"), () => { Settings.DragExpert = !Settings.DragExpert; ReopenSettings(); });
+            miKeysExpert = MakeSwitch(L.T("menu.expert"), () => { Settings.KeysExpert = !Settings.KeysExpert; ApplyHotkeys(true); ReopenSettings(); });
             miFollowKeys = MakeSwitch(L.T("menu.followKeys"), () => { Settings.FollowKeys = !Settings.FollowKeys; });
             miMessages = MakeSwitch(L.T("menu.messages"), () => { Settings.Messages = !Settings.Messages; });
             miBanner = MakeSwitch(L.T("menu.banner"), () => { Settings.SwitchBanner = !Settings.SwitchBanner; });
@@ -5337,9 +5347,10 @@ namespace W2DTrayController
             m.Items.AddRange(miTrigger);
             m.Items.AddRange(new ToolStripItem[]
             {
-                miFollowDrag, miDragFollow, miDragStay, new ToolStripSeparator(),
+                miFollowDrag, miDragFollow, miDragStay, miDragExpert, new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.keys"), null),
-                miHotkeys, miKeyRight, miKeyLeft, miFollowKeys, new ToolStripSeparator(),
+                miHotkeys, miKeysFollowHead, miKeyRight, miKeyLeft, miKeysStayHead, miKeyRightStay, miKeyLeftStay, miFollowKeys, miKeysExpert,
+                new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.messagesHeader"), null),
                 miMessages, miBanner, new ToolStripSeparator(),
                 settingsItem, quitItem
@@ -5396,29 +5407,39 @@ namespace W2DTrayController
         void RefreshMenu()
         {
             bool dragExpert = Settings.DragExpert, auto = Settings.PickerTrigger == Settings.TriggerAuto;
-            // Taste, mit der die Auswahl erscheint: einfach die eine Kombination, fortgeschritten beide
-            string keys = dragExpert ? DragCombo.Text(Settings.DragFollow) + " / " + DragCombo.Text(Settings.DragStay) : DragCombo.Text(Settings.DragFollow);
+            // Taste, mit der die Auswahl erscheint – nur im einfachen Modus an den Arten; fortgeschritten stehen beide
+            // Kombinationen darunter mit ihrer Bedeutung („zum Ziel-Desktop wechseln“ / „hier bleiben“)
+            string keys = dragExpert ? "" : DragCombo.Text(Settings.DragFollow);
             for (int i = 0; i < miTrigger.Length; i++)
             {
                 string t = Settings.PickerTriggers[i];
                 miTrigger[i].Checked = t == Settings.PickerTrigger;
                 SetNote(miTrigger[i], t == Settings.TriggerAuto ? "" : keys);
             }
+            miDragExpert.Checked = dragExpert;
             // einfacher Modus: Schalter; fortgeschritten: die beiden Arten mit ihrer Taste
             // (bei „immer beim Ziehen“ ist „wechseln“ ohne Taste – nur „hier bleiben“ hat eine)
             miFollowDrag.Available = !dragExpert;
             miFollowDrag.Checked = Settings.FollowDrag;
             SetNote(miDragFollow, DragCombo.Text(Settings.DragFollow));
             SetNote(miDragStay, DragCombo.Text(Settings.DragStay));
-            miDragFollow.Available = dragExpert && !auto;
+            miDragFollow.Available = dragExpert;
+            // „immer beim Ziehen“: Wechseln ist die Grundart ohne Taste
+            if (auto) SetNote(miDragFollow, L.T("menu.noKey"));
             miDragStay.Available = dragExpert;
             // Tastenkürzel: nur → und ← (mit der Kombination für „wechseln“ bzw. die einfache), nur wenn an
             bool hk = Settings.HotkeysEnabled;
             miHotkeys.Checked = hk;
+            bool keysExpert = Settings.KeysExpert;
             SetNote(miKeyRight, KeyNote("right"));
             SetNote(miKeyLeft, KeyNote("left"));
+            SetNote(miKeyRightStay, KeyNote("right.stay"));
+            SetNote(miKeyLeftStay, KeyNote("left.stay"));
             miKeyRight.Available = miKeyLeft.Available = hk;
-            miFollowKeys.Available = hk && !Settings.KeysExpert;
+            miKeysFollowHead.Available = miKeysStayHead.Available = miKeyRightStay.Available = miKeyLeftStay.Available = hk && keysExpert;
+            miKeysExpert.Available = hk;
+            miKeysExpert.Checked = keysExpert;
+            miFollowKeys.Available = hk && !keysExpert;
             miFollowKeys.Checked = Settings.FollowKeys;
             miMessages.Checked = Settings.Messages;
             miBanner.Checked = Settings.SwitchBanner;

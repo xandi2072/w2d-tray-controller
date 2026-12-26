@@ -218,3 +218,5 @@ panel.hint = Choose a desktop
 panel.current = {0} – current desktop
 vd.remove = Close desktop
 panel.close = Close “{0}” – its windows move to the neighbouring desktop
+menu.expert = Advanced mode
+menu.noKey = no key

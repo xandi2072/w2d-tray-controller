@@ -218,3 +218,5 @@ panel.hint = Desktop wählen
 panel.current = {0} – aktueller Desktop
 vd.remove = Desktop schließen
 panel.close = „{0}“ schließen – Fenster wandern auf den Nachbar-Desktop
+menu.expert = Expertenmodus
+menu.noKey = ohne Taste
