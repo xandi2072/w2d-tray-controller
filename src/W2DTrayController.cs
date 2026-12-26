@@ -2763,10 +2763,15 @@ namespace W2DTrayController
                 float tx = (float)Math.Round(r.X + (r.Width - bb.Width) / 2f) - bb.X;
                 float ty = (float)Math.Round(r.Y + (r.Height - bb.Height) / 2f) - bb.Y;
                 using (var m = new Matrix()) { m.Translate(tx, ty); best.Transform(m); }
+                // Pixel als Fläche von x bis x+1 (Half) – sonst liegt die Pixelmitte auf der ganzen Zahl und jede
+                // 1-px-Linie wird zu zwei halbgrauen Pixeln (Andis Screenshot 26.12.)
                 var mode = g.SmoothingMode;
+                var offset = g.PixelOffsetMode;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
                 g.FillPath(brush, best);
                 g.SmoothingMode = mode;
+                g.PixelOffsetMode = offset;
             }
             return true;
         }
