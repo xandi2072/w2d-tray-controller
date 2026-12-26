@@ -70,4 +70,4 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
 - **Offen für 27.12.2026 (Andi):**
   1. Design der Meldungen (Statusmeldung / Meldung beim Desktop-Wechsel) nochmal überarbeiten
   2. Klären, wie Expertenmodus / einfacher Modus im Rechtsklick-Menü dargestellt werden („besser, aber nicht optimal“)
-- Info-Fenster: Zeile „Interface: …“ (erkannte Desktop-Schnittstelle) – Vorschlag umformulieren, Andi hat noch nicht entschieden
+- Info-Fenster: Zeile „Interface: …“ (erkannte Desktop-Schnittstelle + Build) bleibt so (Andi 26.12.2026)
