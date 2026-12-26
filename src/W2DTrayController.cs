@@ -4179,7 +4179,7 @@ namespace W2DTrayController
         // Andi 26.12.: Kacheln größer (✕ hatte zu wenig Platz), Abstände zählen zur nächsten Kachel (kein Flackern unten)
         // Andi 26.12.: exakt wie die Desktop-Auswahl „Sehr klein (Leiste)“ – gleiche Maße (PickerOverlay compact),
         // gleicher Faktor 0,8, gleiche Schriften, Farben und Strich
-        const int TileW = 88, TileH = 56, Gap = 8, GapX = 8, Pad = 20, Top = 20, FootH = 38, MinW = 340, MaxCols = 12;
+        const int TileW = 88, TileH = 56, Gap = 8, GapX = 8, Pad = 20, TopPad = 20, FootH = 38, MinW = 340, MaxCols = 12;
         static readonly float sc = Dpi.F * 0.8f;
         static int Z(float v) { return (int)Math.Round(v * sc); }
         static float Px(float pt) { return pt * 96f / 72f * sc; }
@@ -4215,8 +4215,8 @@ namespace W2DTrayController
             int rowW = cols * TileW + (cols - 1) * GapX, w = Math.Max(2 * Pad + rowW, MinW), left = (w - rowW) / 2;
             tiles = new Rectangle[n];
             for (int i = 0; i < n; i++)
-                tiles[i] = new Rectangle(Z(left + (i % cols) * (TileW + GapX)), Z(Top + (i / cols) * (TileH + Gap)), Z(TileW), Z(TileH));
-            ClientSize = new Size(Z(w), Z(Top + rows * TileH + (rows - 1) * Gap + FootH));
+                tiles[i] = new Rectangle(Z(left + (i % cols) * (TileW + GapX)), Z(TopPad + (i / cols) * (TileH + Gap)), Z(TileW), Z(TileH));
+            ClientSize = new Size(Z(w), Z(TopPad + rows * TileH + (rows - 1) * Gap + FootH));
         }
 
         // nach dem Schließen eines Desktops: neue Liste, Panel bleibt offen (waagerecht mittig, unten bündig)
