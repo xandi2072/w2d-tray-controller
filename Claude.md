@@ -64,3 +64,10 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
 - Unsicher bis zum Test: Verkleinern-Effekt (PrintWindow während des Ziehens, Alpha auf fremdem Fenster), Erkennung des Desktop-Wechsels, IID/Slot-Tabelle für 23H2, CreateDesktop-Slot, Verhalten von SetWindowPlacement bei maximierten Fenstern
 - **Name** (Andi, 26.12.2026): **Window2Desktop Tray Controller**, kurz **W2D Tray Controller** (`Program.Name` / `ShortName` / `Id`) – Familie mit AV Tray Controller; Open Source auf GitHub wie AV (Repo-Name `w2d-tray-controller`), keine Domain nötig. Kurz zuvor „WindowToDesktop Controller“. Vorher „Desktop-Werfer“; verworfen: DeskBeam, DeskDrop (belegt), Drop2Desk, Deskapult („checkt man nicht“), WinToDesk/Win2Desktop („Win“ = Windows, WinToUSB), Send2Desk, VirtualDesktop Controller (Begriff zu belegt), W2D allein (Autodesk-Format, Win2D). Marken (DPMA/EUIPO) nicht geprüft
 - Ideen: Vorschaubilder der Desktops in den Kacheln, Programmsymbol (.ico), Installer
+- 0.5.0 (26.12.2026): Linksklick-Desktop-Panel (wie Leiste „Sehr klein“, Rechtsklick schließt Desktop), Tray-Menü nur Schnelleinstellungen
+  (Art der Auswahl, Expertenmodus, „Danach zum Ziel-Desktop wechseln“ ausgegraut im Expertenmodus, Tasten als eingerückte Legende),
+  Meldungsgrößen XS/S/M/L, Positionsfeld 3 × 3 / am Mauszeiger, App-Symbol invers, Tray-Symbol gehintet auf allen Skalierungen
+- **Offen für 27.12.2026 (Andi):**
+  1. Design der Meldungen (Statusmeldung / Meldung beim Desktop-Wechsel) nochmal überarbeiten
+  2. Klären, wie Expertenmodus / einfacher Modus im Rechtsklick-Menü dargestellt werden („besser, aber nicht optimal“)
+- Info-Fenster: Zeile „Interface: …“ (erkannte Desktop-Schnittstelle) – Vorschlag umformulieren, Andi hat noch nicht entschieden
