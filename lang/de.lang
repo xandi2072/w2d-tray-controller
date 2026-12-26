@@ -149,8 +149,6 @@ settings.switch.show = Bei jedem Desktop-Wechsel eine Meldung anzeigen
 settings.switch.hint = Erscheint bei jedem Wechsel – auch mit Strg + Win + ← / → oder über die Taskansicht.
 
 # ---------- 0.4: Ziehen/Tastenkürzel mit zwei Varianten, Farbe ----------
-menu.dragFollow = Zum Ziel-Desktop wechseln
-menu.dragStay = Hier bleiben
 menu.banner = Meldung beim Desktop-Wechsel
 mouse.right = Rechte Maustaste
 mouse.middle = Mittlere Maustaste
@@ -221,3 +219,5 @@ menu.noKey = ohne Taste
 menu.trigger.auto = Immer beim Ziehen
 settings.messages.size.xs = Sehr klein
 settings.tray.number.offInv = Ohne Nummer (App-Symbol invers)
+menu.info.switch = wechseln
+menu.info.stay = hier bleiben

@@ -1293,8 +1293,15 @@ namespace W2DTrayController
                 {
                     full.Offset(0, TextNudge(f));
                     bool main = mi == null || e.Text == mi.Text;
-                    Color c = hi != null ? (hi.Dim ? Disabled : Fore) : e.Item.Enabled || (ni != null && ni.Info) ? Fore : Disabled;
-                    if (main) { TextRenderer.DrawText(e.Graphics, e.Text, f, full, c, flags); return; }
+                    // Info-Zeilen (nur Anzeige): eingerückt und gedämpft wie eine Legende (Andi 26.12.)
+                    bool info = ni != null && ni.Info;
+                    Color c = hi != null || e.Item.Enabled ? Fore : Disabled;
+                    if (main)
+                    {
+                        var tr = info ? new Rectangle(full.X + Dpi.S(16), full.Y, full.Width - Dpi.S(16), full.Height) : full;
+                        TextRenderer.DrawText(e.Graphics, e.Text, f, tr, c, flags);
+                        return;
+                    }
                     if (string.IsNullOrEmpty(note)) return;
                     int top = full.Y + (full.Height - FontMetrics.Height(f)) / 2 + FontMetrics.Ascent(f) - FontMetrics.Ascent(e.TextFont);
                     int right = full.Right - Dpi.S(2);
@@ -1436,7 +1443,6 @@ namespace W2DTrayController
     {
         public string Note;
         public bool Bold = true;
-        public bool Dim;   // Zwischenüberschrift: normale Schrift, gedämpft
 
         public HeaderMenuItem(string text, string note) : base(text)
         {
@@ -1452,7 +1458,7 @@ namespace W2DTrayController
         public string Note;
         public NoteMenuItem(string text, string note) : base(text) { Note = note; }
 
-        // reine Anzeige (z. B. Taste beim Ziehen): nicht anklickbar, keine Hinterlegung, Schrift trotzdem normal –
+        // reine Anzeige (z. B. Taste beim Ziehen): nicht anklickbar, keine Hinterlegung, eingerückt und gedämpft –
         // im Menü schaltet so alles, was reagiert, direkt um (Andi 26.12.)
         public bool Info
         {
@@ -5555,7 +5561,6 @@ namespace W2DTrayController
         ToolStripMenuItem miHotkeys, miMessages, miBanner, miFollowDrag, miFollowKeys;
         NoteMenuItem miDragFollow, miDragStay, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay;
         ToolStripMenuItem miDragExpert, miKeysExpert;
-        HeaderMenuItem miKeysFollowHead, miKeysStayHead;
         NoteMenuItem[] miTrigger;
         DesktopPanel panel;
         DateTime panelClosed = DateTime.MinValue;
@@ -5622,8 +5627,8 @@ namespace W2DTrayController
                 miTrigger[i].Click += (s, e) => { Settings.PickerTrigger = t; RefreshMenu(); if (menu != null) menu.Invalidate(true); };
             }
             // Expertenmodus: beide Kombinationen als Hinweis (nur Anzeige)
-            miDragFollow = new NoteMenuItem(L.T("menu.dragFollow"), "") { Info = true };
-            miDragStay = new NoteMenuItem(L.T("menu.dragStay"), "") { Info = true };
+            miDragFollow = new NoteMenuItem("→ " + L.T("menu.info.switch"), "") { Info = true };
+            miDragStay = new NoteMenuItem("→ " + L.T("menu.info.stay"), "") { Info = true };
             miFollowDrag = MakeSwitch(L.T("menu.followDrag"), () => { Settings.FollowDrag = !Settings.FollowDrag; });
             miHotkeys = MakeSwitch(L.T("menu.hotkeys"), () => { Settings.HotkeysEnabled = !Settings.HotkeysEnabled; ApplyHotkeys(true); });
             miKeyRight = new NoteMenuItem(Hotkeys.ById("right").Label, "");
@@ -5631,9 +5636,6 @@ namespace W2DTrayController
             miKeyRightStay = new NoteMenuItem(Hotkeys.ById("right").Label, "");
             miKeyLeftStay = new NoteMenuItem(Hotkeys.ById("left").Label, "");
             foreach (var k in new[] { miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay }) k.Info = true;   // nur Anzeige
-            // Expertenmodus: Zwischenüberschriften, was die beiden Kürzel-Paare tun
-            miKeysFollowHead = new HeaderMenuItem(L.T("menu.dragFollow"), null) { Bold = false, Dim = true };
-            miKeysStayHead = new HeaderMenuItem(L.T("menu.dragStay"), null) { Bold = false, Dim = true };
             // Expertenmodus je Abschnitt direkt im Menü umschaltbar – zeigt zugleich, in welchem Modus man ist
             miDragExpert = MakeSwitch(L.T("menu.expert"), () => { Settings.DragExpert = !Settings.DragExpert; ReopenSettings(); });
             miKeysExpert = MakeSwitch(L.T("menu.expert"), () => { Settings.KeysExpert = !Settings.KeysExpert; ApplyHotkeys(true); ReopenSettings(); });
@@ -5649,7 +5651,7 @@ namespace W2DTrayController
             {
                 miFollowDrag, miDragFollow, miDragStay, miDragExpert, new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.keys"), null),
-                miHotkeys, miKeysFollowHead, miKeyRight, miKeyLeft, miKeysStayHead, miKeyRightStay, miKeyLeftStay, miFollowKeys, miKeysExpert,
+                miHotkeys, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay, miFollowKeys, miKeysExpert,
                 new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.messagesHeader"), null),
                 miMessages, miBanner, new ToolStripSeparator(),
@@ -5754,7 +5756,12 @@ namespace W2DTrayController
             SetNote(miKeyRightStay, KeyNote("right.stay"));
             SetNote(miKeyLeftStay, KeyNote("left.stay"));
             miKeyRight.Available = miKeyLeft.Available = hk;
-            miKeysFollowHead.Available = miKeysStayHead.Available = miKeyRightStay.Available = miKeyLeftStay.Available = hk && keysExpert;
+            miKeyRightStay.Available = miKeyLeftStay.Available = hk && keysExpert;
+            // Bedeutung in der Zeile selbst: einfach „→ Nach rechts“, Expertenmodus „→ wechseln“ / „→ hier bleiben“
+            miKeyRight.Text = "→ " + (keysExpert ? L.T("menu.info.switch") : Hotkeys.ById("right").Label);
+            miKeyLeft.Text = "← " + (keysExpert ? L.T("menu.info.switch") : Hotkeys.ById("left").Label);
+            miKeyRightStay.Text = "→ " + L.T("menu.info.stay");
+            miKeyLeftStay.Text = "← " + L.T("menu.info.stay");
             miKeysExpert.Available = hk;
             miKeysExpert.Checked = keysExpert;
             miFollowKeys.Available = hk && !keysExpert;

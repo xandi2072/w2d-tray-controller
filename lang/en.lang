@@ -149,8 +149,6 @@ settings.switch.show = Show a message on every desktop switch
 settings.switch.hint = Appears on every switch – also with Ctrl + Win + ← / → or via Task View.
 
 # ---------- 0.4: two variants for dragging/shortcuts, color ----------
-menu.dragFollow = Switch to the target desktop
-menu.dragStay = Stay here
 menu.banner = Desktop switch message
 mouse.right = Right mouse button
 mouse.middle = Middle mouse button
@@ -221,3 +219,5 @@ menu.noKey = no key
 menu.trigger.auto = Always while dragging
 settings.messages.size.xs = Very small
 settings.tray.number.offInv = No number (app icon inverted)
+menu.info.switch = switch
+menu.info.stay = stay here
