@@ -316,7 +316,8 @@ namespace W2DTrayController
             get { string v = Get("PickerSize", "m"); return Array.IndexOf(PickerSizes, v) >= 0 ? v : "m"; }
             set { Put("PickerSize", value); }
         }
-        public static float PickerScale { get { string v = PickerSize; return v == "s" ? 0.8f : v == "l" ? 1.25f : 1f; } }
+        // Leiste (xs) mit derselben Schrift wie „klein“ (Faktor 0,8), ihre Kacheln sind eigene Maße
+        public static float PickerScale { get { string v = PickerSize; return v == "s" || v == "xs" ? 0.8f : v == "l" ? 1.25f : 1f; } }
 
         // Position der Desktop-Auswahl
         public const string PickTop = "top", PickCenter = "center", PickBottom = "bottom", PickMouse = "mouse";
@@ -2799,7 +2800,8 @@ namespace W2DTrayController
         public static void Draw(Graphics g, Glyph kind, RectangleF r, Color c)
         {
             string fluent = kind == Glyph.Desktops ? FluentIcons.DesktopGlyph : kind == Glyph.Warning ? "important_filled" : "checkmark";
-            if (FluentIcons.Draw(g, fluent, r, c)) return;
+            // App-Symbol nach seinen Umrissen einpassen (wie im Über-Fenster) – nach Schrift-Raster wirkte es im Farbfeld zu klein
+            if (kind == Glyph.Desktops ? FluentIcons.DrawFit(g, fluent, r, c, r.Width < 20) : FluentIcons.Draw(g, fluent, r, c)) return;
             // Ersatz, falls die Schrift nicht lädt
             float k = r.Width / 20f, x = r.X, y = r.Y;
             g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -3592,7 +3594,8 @@ namespace W2DTrayController
             s = Dpi.ScaleOf(mon) * Settings.PickerScale;   // Größe der Auswahl (Einstellung) wirkt auf alle Maße und Schriften
             // „Sehr klein (Leiste)“: schmale Leiste ohne Überschrift, Kacheln unbeschriftet, eine Textzeile darunter (Andi, 26.12.2026)
             compact = Settings.PickerSize == "xs";
-            if (compact) { TileW = 40; TileH = 26; Gap = 6; Pad = 10; HeadH = 10; FootH = 30; MaxCols = 12; MinCardW = 240; }
+            // Leiste: Kacheln deutlich größer als zuerst (Andi), Schrift wie „klein“ (s = Faktor 0,8)
+            if (compact) { TileW = 72; TileH = 44; Gap = 8; Pad = 12; HeadH = 12; FootH = 34; MaxCols = 12; MinCardW = 300; }
             else { TileW = 132; TileH = 88; Gap = 8; Pad = 16; HeadH = 60; FootH = 38; MaxCols = 6; MinCardW = 460; }
             int workW = mi.rcWork.Right - mi.rcWork.Left, workH = mi.rcWork.Bottom - mi.rcWork.Top;
 
@@ -3791,6 +3794,11 @@ namespace W2DTrayController
                             {
                                 // Leiste: Kacheln unbeschriftet, nur „+“ für einen neuen Desktop
                                 if (isNew) g.DrawString("+", fName, bd, new Rectangle(ti.X, ti.Y, ti.Width, ti.Height), center);
+                            }
+                            else if (Settings.PickerSize == "s")
+                            {
+                                // „Klein“: nur die Zahl, ohne Namen darunter (Andi) – mittig in der Kachel
+                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, new Rectangle(ti.X, ti.Y, ti.Width, ti.Height), center);
                             }
                             else
                             {
