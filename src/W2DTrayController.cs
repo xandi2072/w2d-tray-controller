@@ -3815,19 +3815,21 @@ namespace W2DTrayController
                         bool cur = !isNew && i == current;
                         var r = new RectangleF(tiles[i].X + 0.5f, tiles[i].Y + 0.5f, tiles[i].Width - 1, tiles[i].Height - 1);
                         Color ui = Palette.AppColorUi, onUi = Palette.GlyphOn(ui);
-                        // aktueller Desktop: gedämpft (kein Ziel, nur Orientierung). Dunkel: Fläche wie die Karte.
-                        // Hell (Andi 26.12.: wirkte zu aktiv, weil Karte und Kacheln fast gleich weiß sind und der farbige
-                        // Strich hervorstach): vertiefte graue Fläche ohne Rahmen, blasse Schrift, Strich grau statt Akzent
-                        bool curLight = cur && !dark;
-                        Color paleText = Color.FromArgb(150, 150, 150);
-                        Color fill = hov ? ui : curLight ? Color.FromArgb(240, 240, 240) : cur ? bg : Palette.Surface;
-                        Color tf = hov ? onUi : curLight ? paleText : cur ? dim : fore;
-                        Color td = hov ? Color.FromArgb(200, onUi) : curLight ? paleText : dim;
+                        // Andi 26.12. (Vorschlag A): Ziel-Kacheln „aktiv“ = Rahmen 1 px in der App-Farbe, Fläche mit wenig
+                        // App-Farbe (hell 8 %, dunkel 13 %, sonst kaum sichtbar); unter der Maus voll in der App-Farbe.
+                        // Aktueller Desktop (kein Ziel): vertiefte graue Fläche ohne Rahmen, blasse Schrift – hell wie dunkel.
+                        // „Neuer Desktop“ bleibt neutral mit gestricheltem Rahmen.
+                        bool target = !hov && !cur && !isNew;
+                        Color paleText = dark ? Color.FromArgb(120, 120, 120) : Color.FromArgb(150, 150, 150);
+                        Color curFill = dark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(240, 240, 240);
+                        Color fill = hov ? ui : cur ? curFill : target ? Palette.Mix(bg, ui, dark ? 0.13f : 0.08f) : Palette.Surface;
+                        Color tf = hov ? onUi : cur ? paleText : fore;
+                        Color td = hov ? Color.FromArgb(200, onUi) : cur ? paleText : dim;
                         using (var p = Palette.Round(r, S(6)))
                         {
                             using (var b = new SolidBrush(fill)) g.FillPath(b, p);
-                            if (!hov && !curLight)
-                                using (var pen = new Pen(Palette.Border, 1f))
+                            if (!hov && !cur)
+                                using (var pen = new Pen(target ? (dark ? ui : Palette.Mix(bg, ui, 0.9f)) : Palette.Border, 1f))
                                 {
                                     if (isNew) pen.DashStyle = DashStyle.Dash;
                                     g.DrawPath(pen, p);
@@ -3856,12 +3858,12 @@ namespace W2DTrayController
                                 g.DrawString(isNew ? L.T("picker.new") : desktops[i].Name, fName, bd, nameRect, center);
                             }
                         }
-                        // aktueller Desktop: Akzentstrich unten wie in der Taskleiste
+                        // aktueller Desktop: Strich unten in der App-Farbe wie in der Taskleiste (hell und dunkel; Andi: etwas höher)
                         if (cur)
                         {
                             float bw = S(compact ? 14 : 18), bh = Math.Max(compact ? 2.5f : 3f, (compact ? 2.5f : 3f) * s);
-                            using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - S(compact ? 4 : 5), bw, bh), bh / 2))
-                            using (var b = new SolidBrush(hov ? onUi : curLight ? Color.FromArgb(175, 175, 175) : ui))
+                            using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - S(compact ? 6 : 8), bw, bh), bh / 2))
+                            using (var b = new SolidBrush(hov ? onUi : ui))
                                 g.FillPath(b, p);
                         }
                     }
