@@ -3586,7 +3586,10 @@ namespace W2DTrayController
             {
                 var r = tiles[i];
                 r.Inflate(grow, grow);
-                if (r.Contains(rx, ry)) return i < desktops.Count ? i : NewDesktop;
+                if (!r.Contains(rx, ry)) continue;
+                // aktueller Desktop ist kein Ziel: Loslassen darüber = normales Ablegen (Andi, 26.12.2026)
+                if (i == current) return None;
+                return i < desktops.Count ? i : NewDesktop;
             }
             return None;
         }
@@ -3668,8 +3671,9 @@ namespace W2DTrayController
                         bool cur = !isNew && i == current;
                         var r = new RectangleF(tiles[i].X + 0.5f, tiles[i].Y + 0.5f, tiles[i].Width - 1, tiles[i].Height - 1);
                         Color ui = Palette.AppColorUi, onUi = Palette.GlyphOn(ui);
-                        Color fill = hov ? ui : Palette.Surface;
-                        Color tf = hov ? onUi : fore;
+                        // aktueller Desktop: gedämpft (kein Ziel, nur Orientierung) – Fläche wie die Karte, Schrift gedämpft
+                        Color fill = hov ? ui : cur ? bg : Palette.Surface;
+                        Color tf = hov ? onUi : cur ? dim : fore;
                         Color td = hov ? Color.FromArgb(200, onUi) : dim;
                         using (var p = Palette.Round(r, S(6)))
                         {
@@ -3689,7 +3693,7 @@ namespace W2DTrayController
                         using (var bd = new SolidBrush(td))
                         {
                             g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, numRect, center);
-                            g.DrawString(isNew ? L.T("picker.new") : desktops[i].Name, fName, cur ? bt : bd, nameRect, center);
+                            g.DrawString(isNew ? L.T("picker.new") : desktops[i].Name, fName, bd, nameRect, center);
                         }
                         // aktueller Desktop: Akzentstrich unten wie in der Taskleiste
                         if (cur)

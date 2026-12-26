@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Desktop-Auswahl: Kachel des aktuellen Desktops ist kein Ziel mehr (gedämpft, Loslassen darüber = normales Ablegen statt Zurückspringen)
+- Schärfere Schrift in Desktop-Auswahl, Statusmeldung und Wechsel-Anzeige (ClearType auf voll deckender Karte)
 - Neuer Name: **Window2Desktop Tray Controller**, kurz **W2D Tray Controller** (vorher „Desktop-Werfer“) – EXE `W2DTrayController.exe`,
   Registry `HKCU\Software\W2DTrayController`; Einstellungen und Autostart werden beim ersten Start übernommen
 - Desktop-Nummer im Tray zeigt Nachbarn: Rahmen mit Nummer, links/rechts ragt der Rand eines weiteren Rahmens hinein, wenn es dort einen Desktop gibt („[ 1 ] [“, „] [ 2 ] [“, „] [ 3 ]“); alle gefüllt, die Zahl im mittleren ausgestanzt
