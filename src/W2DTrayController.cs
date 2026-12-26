@@ -3631,8 +3631,8 @@ namespace W2DTrayController
             s = Dpi.ScaleOf(mon) * Settings.PickerScale;   // Größe der Auswahl (Einstellung) wirkt auf alle Maße und Schriften
             // „Sehr klein (Leiste)“: schmale Leiste ohne Überschrift, Kacheln unbeschriftet, eine Textzeile darunter (Andi, 26.12.2026)
             compact = Settings.PickerSize == "xs";
-            // Leiste: Kacheln deutlich größer als zuerst (Andi), Schrift wie „klein“ (s = Faktor 0,8)
-            if (compact) { TileW = 72; TileH = 44; Gap = 8; Pad = 12; HeadH = 12; FootH = 34; MaxCols = 12; MinCardW = 300; }
+            // Leiste: Kacheln deutlich größer als zuerst und mehr Rand (Andi), Schrift wie „klein“ (s = Faktor 0,8)
+            if (compact) { TileW = 88; TileH = 56; Gap = 8; Pad = 20; HeadH = 20; FootH = 38; MaxCols = 12; MinCardW = 340; }
             else { TileW = 132; TileH = 88; Gap = 8; Pad = 16; HeadH = 60; FootH = 38; MaxCols = 6; MinCardW = 460; }
             int workW = mi.rcWork.Right - mi.rcWork.Left, workH = mi.rcWork.Bottom - mi.rcWork.Top;
 
@@ -3833,8 +3833,8 @@ namespace W2DTrayController
                         {
                             if (compact)
                             {
-                                // Leiste: Kacheln unbeschriftet, nur „+“ für einen neuen Desktop
-                                if (isNew) g.DrawString("+", fName, bd, new Rectangle(ti.X, ti.Y, ti.Width, ti.Height), center);
+                                // Leiste: Desktop-Nummer mittig (Andi: wieder rein), etwas über der Mitte wegen des Strichs; Name nur unten im Hinweis
+                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, new Rectangle(ti.X, ti.Y - S(2), ti.Width, ti.Height), center);
                             }
                             else if (Settings.PickerSize == "s")
                             {
