@@ -2216,14 +2216,16 @@ namespace W2DTrayController
             {
                 var r = Cell(i);
                 bool isSel = i == sel, isHot = i == hot && Enabled;
-                Color fill = isSel ? (Enabled ? (isHot ? Palette.AccentHover : Palette.Accent) : Palette.Disabled)
+                // ausgeschaltet (Andi 26.12.: war zu deutlich): gewählte Stelle nur leicht getönt, Rahmen blass
+                Color fill = isSel ? (Enabled ? (isHot ? Palette.AccentHover : Palette.Accent) : Palette.Mix(Palette.Window, Palette.Disabled, 0.35f))
                                    : isHot ? Palette.SurfaceHover : Palette.Window;
+                Color edge = !Enabled ? Palette.Mix(Palette.Window, Palette.Border, 0.5f) : isHot ? Palette.BorderStrong : Palette.Border;
                 using (var p = Palette.Round(r, 4 * u))
                 {
                     using (var b = new SolidBrush(fill)) g.FillPath(b, p);
                     if (!isSel)
                         using (var p2 = Palette.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), 4 * u))
-                        using (var pen = new Pen(isHot ? Palette.BorderStrong : Palette.Border)) g.DrawPath(pen, p2);
+                        using (var pen = new Pen(edge)) g.DrawPath(pen, p2);
                 }
             }
         }
@@ -3839,14 +3841,13 @@ namespace W2DTrayController
                         Color ui = Palette.AppColorUi, onUi = Palette.GlyphOn(ui);
                         // Andi 26.12. (Vorschlag A): Ziel-Kacheln „aktiv“ = Rahmen 1 px in der App-Farbe, Fläche mit wenig
                         // App-Farbe (hell 8 %, dunkel 13 %, sonst kaum sichtbar); unter der Maus voll in der App-Farbe.
-                        // Aktueller Desktop (kein Ziel): vertiefte graue Fläche ohne Rahmen, blasse Schrift – hell wie dunkel.
+                        // Aktueller Desktop (kein Ziel, nie unter der Maus): voll in der App-Farbe, Strich in der Schriftfarbe darauf.
                         // „Neuer Desktop“ ist auch ein Ziel und sieht genauso aus (Andi 26.12.).
                         bool target = !hov && !cur;
-                        Color paleText = dark ? Color.FromArgb(120, 120, 120) : Color.FromArgb(150, 150, 150);
-                        Color curFill = dark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(240, 240, 240);
-                        Color fill = hov ? ui : cur ? curFill : target ? Palette.Mix(bg, ui, dark ? 0.13f : 0.08f) : Palette.Surface;
-                        Color tf = hov ? onUi : cur ? paleText : fore;
-                        Color td = hov ? Color.FromArgb(200, onUi) : cur ? paleText : dim;
+                        // Andi 26.12. (später): aktueller Desktop voll in der App-Farbe wie die Kachel unter der Maus
+                        Color fill = hov || cur ? ui : target ? Palette.Mix(bg, ui, dark ? 0.13f : 0.08f) : Palette.Surface;
+                        Color tf = hov || cur ? onUi : fore;
+                        Color td = hov || cur ? Color.FromArgb(200, onUi) : dim;
                         using (var p = Palette.Round(r, S(6)))
                         {
                             using (var b = new SolidBrush(fill)) g.FillPath(b, p);
@@ -3882,7 +3883,7 @@ namespace W2DTrayController
                         {
                             float bw = S(compact ? 14 : 18), bh = Math.Max(compact ? 2.5f : 3f, (compact ? 2.5f : 3f) * s);
                             using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - S(compact ? 6 : 8), bw, bh), bh / 2))
-                            using (var b = new SolidBrush(hov ? onUi : ui))
+                            using (var b = new SolidBrush(onUi))
                                 g.FillPath(b, p);
                         }
                     }
@@ -4394,15 +4395,23 @@ namespace W2DTrayController
             triggerHint.Height = hintH;
             y = y + 90 + hintH + 4;
             // Position links als 3 × 3 wie bei den Meldungen, rechts „Am Mauszeiger“ mit Abstand (Andi 26.12.)
-            p.Controls.Add(SubLabel(L.T("settings.pickerPos"), 16, y));
+            var posLabel = SubLabel(L.T("settings.pickerPos"), 16, y);
+            p.Controls.Add(posLabel);
             var ppos = new PositionPicker { Location = new Point(16, y + 22), Size = new Size(Col, 102), Value = Settings.PickerPosition };
             var atMouse = new ToggleSwitch { Text = L.T("settings.pickerPos.mouse"), Checked = Settings.PickerAtMouse, Location = new Point(Col2, y + 26), Width = Col };
-            p.Controls.Add(SubLabel(L.T("settings.pickerPos.distance"), Col2, y + 70));
+            var distLabel = SubLabel(L.T("settings.pickerPos.distance"), Col2, y + 70);
+            p.Controls.Add(distLabel);
             var dist = new ModernDropDown { Location = new Point(Col2, y + 92), Width = Col };
             dist.SetItems(new[] { L.T("settings.pickerPos.distance.s"), L.T("settings.pickerPos.distance.m"), L.T("settings.pickerPos.distance.l"), L.T("settings.pickerPos.distance.xl") },
                 Math.Max(0, Array.IndexOf(Settings.PickerDistances, Settings.PickerDistance)));
             p.Controls.AddRange(new Control[] { ppos, atMouse, dist });
-            Action posEnable = () => { ppos.Enabled = !atMouse.Checked; dist.Enabled = atMouse.Checked; };
+            // ausgeschaltete Seite: Feld und Beschriftung gedämpft
+            Action posEnable = () =>
+            {
+                ppos.Enabled = !atMouse.Checked; dist.Enabled = atMouse.Checked;
+                posLabel.Tag = atMouse.Checked ? "dim" : null; posLabel.ForeColor = atMouse.Checked ? Palette.ForeDim : Palette.Fore;
+                distLabel.Tag = atMouse.Checked ? null : "dim"; distLabel.ForeColor = atMouse.Checked ? Palette.Fore : Palette.ForeDim;
+            };
             posEnable();
             ppos.ValueChanged += (s, e) => { Settings.PickerPosition = ppos.Value; app.PreviewPicker(); };
             ppos.Reselected += (s, e) => app.PreviewPicker();
