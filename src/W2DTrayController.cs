@@ -662,22 +662,23 @@ namespace W2DTrayController
         {
             public readonly string Name;
             public readonly Guid Manager, Desktop;
-            public readonly int CreateSlot;
-            public Variant(string name, string manager, string desktop, int createSlot)
+            public readonly int CreateSlot, RemoveSlot;
+            public Variant(string name, string manager, string desktop, int createSlot, int removeSlot)
             {
-                Name = name; Manager = new Guid(manager); Desktop = new Guid(desktop); CreateSlot = createSlot;
+                Name = name; Manager = new Guid(manager); Desktop = new Guid(desktop); CreateSlot = createSlot; RemoveSlot = removeSlot;
             }
         }
 
         // IVirtualDesktopManagerInternal je Windows-Version. Die ersten Methoden haben überall dieselbe Lage:
         // 3 GetCount, 4 MoveViewToDesktop, 5 CanViewMoveDesktops, 6 GetCurrentDesktop, 7 GetDesktops,
         // 8 GetAdjacentDesktop, 9 SwitchDesktop. 24H2 schiebt SwitchDesktopAndMoveForegroundView (10) ein,
-        // daher liegt CreateDesktop dort auf 11, sonst auf 10. IVirtualDesktop: 3 IsViewVisible, 4 GetId.
+        // daher liegt CreateDesktop dort auf 11, sonst auf 10. Danach Windows 11: MoveDesktop, RemoveDesktop (+2);
+        // Windows 10 hat kein MoveDesktop, RemoveDesktop folgt direkt (+1). IVirtualDesktop: 3 IsViewVisible, 4 GetId.
         static readonly Variant[] Variants =
         {
-            new Variant("Windows 11 24H2+", "53F5CA0B-158F-4124-900C-057158060B27", "3F07F4BE-B107-441A-AF0F-39D82529072C", 11),
-            new Variant("Windows 11 23H2",           "A3175F2D-239C-4BD2-8AA0-EEBA8B0B138E", "3F07F4BE-B107-441A-AF0F-39D82529072C", 10),
-            new Variant("Windows 10",                "F31574D6-B682-4CDC-BD56-1827860ABEC6", "FF72FFDD-BE7E-43FC-9C03-AD81681E88E4", 10),
+            new Variant("Windows 11 24H2+", "53F5CA0B-158F-4124-900C-057158060B27", "3F07F4BE-B107-441A-AF0F-39D82529072C", 11, 13),
+            new Variant("Windows 11 23H2",           "A3175F2D-239C-4BD2-8AA0-EEBA8B0B138E", "3F07F4BE-B107-441A-AF0F-39D82529072C", 10, 12),
+            new Variant("Windows 10",                "F31574D6-B682-4CDC-BD56-1827860ABEC6", "FF72FFDD-BE7E-43FC-9C03-AD81681E88E4", 10, 11),
         };
 
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnQueryService(IntPtr self, ref Guid service, ref Guid iid, out IntPtr ppv);
@@ -898,6 +899,20 @@ namespace W2DTrayController
             {
                 if (index < 0 || index >= ptrs.Count) throw new VDException(L.T("vd.noDesktop", index + 1));
                 Check(((FnPtr)Slot(manager, 9, typeof(FnPtr)))(manager, ptrs[index]), "vd.switch");
+            }
+            finally { ReleaseAll(ptrs); }
+        }
+
+        // Schließt Desktop index; seine Fenster wandern auf den linken Nachbarn (beim ersten auf den rechten).
+        // War er der aktuelle, wechselt Windows dorthin. Den letzten Desktop gibt es immer.
+        public void RemoveDesktop(int index)
+        {
+            var ptrs = DesktopPointers();
+            try
+            {
+                if (ptrs.Count < 2 || index < 0 || index >= ptrs.Count) throw new VDException(L.T("vd.noDesktop", index + 1));
+                int fallback = index > 0 ? index - 1 : 1;
+                Check(((FnPtrPtr)Slot(manager, variant.RemoveSlot, typeof(FnPtrPtr)))(manager, ptrs[index], ptrs[fallback]), "vd.remove");
             }
             finally { ReleaseAll(ptrs); }
         }
@@ -2666,7 +2681,9 @@ namespace W2DTrayController
             "square:12=EB73,16=EB74,20=EB75,24=EB76,28=EB77,32=EB78,48=EB79",
             "important_filled:12=F4A4,16=F4A5,20=F4A6,24=F4A7,28=F0AF9,32=F0457",
             // gefüllter Rahmen für den aktuellen Desktop im Tray (Zahl wird ausgestanzt)
-            "square_filled:12=EB7C,16=EB7D,20=EB7E,24=EB7F,28=EB80,32=EB81,48=EB82"
+            "square_filled:12=EB7C,16=EB7D,20=EB7E,24=EB7F,28=EB80,32=EB81,48=EB82",
+            // Desktop schließen im Panel am Tray-Symbol
+            "dismiss:12=F367,16=F368,20=F369,24=F36A,28=F36B,32=F3F3,48=F400"
         };
 
         static bool? loaded;
@@ -4064,17 +4081,18 @@ namespace W2DTrayController
     sealed class DesktopPanel : Form
     {
         const int TileW = 64, TileH = 44, Gap = 6, Pad = 12, FootH = 30, MaxCols = 8;
-        readonly List<DesktopInfo> desktops;
-        readonly int current;
-        readonly Action<int> choose;
+        List<DesktopInfo> desktops;
+        int current;
+        readonly Action<int> choose, remove;
         Rectangle[] tiles;
         int hover = -2;   // -2 keine, -1 „+“, sonst Index
+        bool hoverX;      // Maus über dem ✕ der Kachel hover
         readonly Font fNum = new Font("Segoe UI Semibold", 12f);
         readonly Font fFoot = new Font("Segoe UI", 9f);
 
-        public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose)
+        public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose, Action<int> remove)
         {
-            desktops = list; this.current = current; this.choose = choose;
+            this.choose = choose; this.remove = remove;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -4082,14 +4100,38 @@ namespace W2DTrayController
             KeyPreview = true;
             DoubleBuffered = true;
             AutoScaleMode = AutoScaleMode.None;
+            BackColor = Bg;
+            SetDesktops(list, current);
+        }
+
+        void SetDesktops(List<DesktopInfo> list, int cur)
+        {
+            desktops = list; current = cur;
             int n = list.Count + 1;
             int cols = Math.Min(n, MaxCols), rows = (n + cols - 1) / cols;
             tiles = new Rectangle[n];
             for (int i = 0; i < n; i++)
                 tiles[i] = new Rectangle(Dpi.S(Pad + (i % cols) * (TileW + Gap)), Dpi.S(Pad + (i / cols) * (TileH + Gap)), Dpi.S(TileW), Dpi.S(TileH));
             ClientSize = new Size(Dpi.S(2 * Pad + cols * TileW + (cols - 1) * Gap), Dpi.S(Pad + rows * TileH + (rows - 1) * Gap + FootH));
-            BackColor = Bg;
         }
+
+        // nach dem Schließen eines Desktops: neue Liste, Panel bleibt offen (waagerecht mittig, unten bündig)
+        public void Reload(List<DesktopInfo> list, int cur)
+        {
+            int cx = Left + Width / 2, bottom = Bottom;
+            SetDesktops(list, cur);
+            var area = Screen.FromPoint(new Point(cx, bottom - 1)).WorkingArea;
+            int gap = Dpi.S(12);
+            Location = new Point(Math.Max(area.Left + gap, Math.Min(cx - Width / 2, area.Right - Width - gap)), Math.Max(area.Top + gap, bottom - Height));
+            var p = PointToClient(Cursor.Position);
+            hover = HitTest(p); hoverX = OverX(p);
+            Invalidate();
+        }
+
+        // ✕ oben rechts in einer Desktop-Kachel (nur unter der Maus und nur, wenn es mehr als einen Desktop gibt)
+        Rectangle XRect(int i) { var t = tiles[i]; int z = Dpi.S(18); return new Rectangle(t.Right - z - Dpi.S(2), t.Y + Dpi.S(2), z, z); }
+        bool CanClose { get { return desktops.Count > 1; } }
+        bool OverX(Point p) { int h = HitTest(p); return h >= 0 && CanClose && XRect(h).Contains(p); }
 
         static Color Bg { get { return Palette.Dark ? Color.FromArgb(38, 38, 38) : Color.White; } }
 
@@ -4132,7 +4174,13 @@ namespace W2DTrayController
         protected override void OnMouseMove(MouseEventArgs e)
         {
             int h = HitTest(e.Location);
-            if (h != hover) { hover = h; Cursor = h == -2 || h == current ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            bool x = OverX(e.Location);
+            if (h != hover || x != hoverX)
+            {
+                hover = h; hoverX = x;
+                Cursor = h == -2 || (h == current && !x) ? Cursors.Default : Cursors.Hand;
+                Invalidate();
+            }
             base.OnMouseMove(e);
         }
 
@@ -4144,6 +4192,7 @@ namespace W2DTrayController
             if (e.Button != MouseButtons.Left) return;
             int h = HitTest(e.Location);
             if (h == -2) return;
+            if (OverX(e.Location)) { remove(h); return; }   // Desktop schließen, Panel bleibt offen
             Close();
             if (h != current) choose(h);
         }
@@ -4174,6 +4223,18 @@ namespace W2DTrayController
                     }
                     using (var b = new SolidBrush(hov || cur ? onUi : fore))
                         g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, b, new Rectangle(t.X, t.Y - Dpi.S(2), t.Width, t.Height), center);
+                    // ✕ zum Schließen an der Kachel unter der Maus (Symbol aus dem Fluent-Set)
+                    if (!isNew && hover == i && CanClose)
+                    {
+                        var xr = XRect(i);
+                        Color xc = hov || cur ? onUi : fore;
+                        if (hoverX)
+                            using (var p = Palette.Round(new RectangleF(xr.X, xr.Y, xr.Width, xr.Height), Dpi.S(4)))
+                            using (var b = new SolidBrush(Color.FromArgb(hov || cur ? 60 : 30, xc)))
+                                g.FillPath(b, p);
+                        int gs = Dpi.S(10);
+                        FluentIcons.DrawFit(g, "dismiss", new RectangleF(xr.X + (xr.Width - gs) / 2, xr.Y + (xr.Height - gs) / 2, gs, gs), xc, true);
+                    }
                     if (cur)
                     {
                         float bw = Dpi.S(14), bh = Math.Max(2.5f, 2.5f * Dpi.F);
@@ -4186,6 +4247,7 @@ namespace W2DTrayController
             // Zeile unten: Name unter der Maus, sonst Aufforderung
             int hv = hover;
             string foot = hv == -1 ? L.T("picker.new")
+                        : hv >= 0 && hoverX ? L.T("panel.close", desktops[hv].Name)
                         : hv >= 0 ? (hv == current ? L.T("panel.current", desktops[hv].Name) : desktops[hv].Name)
                         : L.T("panel.hint");
             var fr = new Rectangle(Dpi.S(Pad), ClientSize.Height - Dpi.S(FootH), ClientSize.Width - 2 * Dpi.S(Pad), Dpi.S(FootH) - Dpi.S(4));
@@ -5380,7 +5442,7 @@ namespace W2DTrayController
             int current;
             try { using (var s = VDSession.Open()) list = s.GetDesktops(out current); }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); return; }
-            panel = new DesktopPanel(list, current, SwitchFromPanel);
+            panel = new DesktopPanel(list, current, SwitchFromPanel, RemoveFromPanel);
             panel.FormClosed += (s2, e2) => { panelClosed = DateTime.Now; var p = panel; panel = null; if (p != null) p.Dispose(); };
             panel.ShowNear(Cursor.Position);
         }
@@ -5397,6 +5459,23 @@ namespace W2DTrayController
                 }
             }
             catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
+        }
+
+        // Panel: ✕ an einer Kachel – Desktop schließen, Panel mit der neuen Liste offen lassen
+        void RemoveFromPanel(int index)
+        {
+            try
+            {
+                List<DesktopInfo> list;
+                int current;
+                using (var s = VDSession.Open())
+                {
+                    s.RemoveDesktop(index);
+                    list = s.GetDesktops(out current);
+                }
+                if (panel != null && !panel.IsDisposed) panel.Reload(list, current);
+            }
+            catch (Exception ex) { Warn(L.T("vd.remove"), ex.Message); }
         }
 
         // ---------- Fenster ----------
