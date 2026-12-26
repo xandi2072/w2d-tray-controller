@@ -5662,9 +5662,10 @@ namespace W2DTrayController
             m.Items.AddRange(miTrigger);
             m.Items.AddRange(new ToolStripItem[]
             {
-                miFollowDrag, miDragFollow, miDragStay, miDragExpert, new ToolStripSeparator(),
+                // Expertenmodus direkt über dem Schalter, den er ausgraut – darunter die Tasten als Legende (Andi 26.12.)
+                miDragExpert, miFollowDrag, miDragFollow, miDragStay, new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.keys"), null),
-                miHotkeys, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay, miFollowKeys, miKeysExpert,
+                miHotkeys, miKeysExpert, miFollowKeys, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay,
                 new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.messagesHeader"), null),
                 miMessages, miBanner, new ToolStripSeparator(),
