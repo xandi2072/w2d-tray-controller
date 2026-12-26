@@ -2784,34 +2784,43 @@ namespace W2DTrayController
             return true;
         }
 
-        // Kleine Größen (Tray): nicht strecken – Strecken um krumme Faktoren legt die 1-px-Linien zwischen die Pixel
-        // (bei 16 px war der rechte Rand nur ein grauer Halbstrich). Stattdessen die größte Variante, deren Umriss in
-        // ihrer eigenen Rastergröße noch in r passt (16 px: Variante 20 = genau 16 px breit), unverändert und auf ganze
-        // Pixel gelegt. Nur wenn sie r zu mindestens 85 % füllt, sonst wie bisher einpassen.
+        // Tray (alle Skalierungen): nicht krumm strecken – das legt die Linien zwischen die Pixel (100 %: grauer
+        // Halbstrich rechts; 200/250 %: Linien links 3 px, rechts 1–2 px, weich). Stattdessen eine Variante mit
+        // ganzzahligem 1-px-Raster (Fluent 16 und 20 px; 24/28 haben 1,5-px-Linien) um einen GANZEN Faktor vergrößert
+        // und auf ganze Pixel gelegt: 16 px → Variante 20 ×1 (16 px breit), 32 px → 20 ×2, 40 px → 20 ×2, 48 px → 20 ×3.
+        // Gewählt wird die größte Breite, die in r passt; füllt sie r zu weniger als 60 %, wie bisher einpassen.
         static bool DrawNative(Graphics g, string name, RectangleF r, Color c)
         {
             SortedDictionary<int, int> sizes;
             if (map == null || !map.TryGetValue(name, out sizes)) return false;
             GraphicsPath best = null;
             RectangleF bb = RectangleF.Empty;
+            int bestK = 0;
             foreach (var kv in sizes)
             {
+                if (kv.Key != 16 && kv.Key != 20 && kv.Key != 12) continue;
                 var path = new GraphicsPath();
                 path.AddString(char.ConvertFromUtf32(kv.Value), Family, (int)FontStyle.Regular, kv.Key, new PointF(0, 0), StringFormat.GenericTypographic);
                 var b = path.GetBounds();
-                bool fits = b.Width > 0 && b.Width <= r.Width + 0.1f && b.Height <= r.Height + 0.1f;
-                if (fits && (best == null || b.Width > bb.Width)) { if (best != null) best.Dispose(); best = path; bb = b; }
+                int k = b.Width > 0 && b.Height > 0 ? (int)Math.Floor(Math.Min((r.Width + 0.1f) / b.Width, (r.Height + 0.1f) / b.Height)) : 0;
+                if (k >= 1 && (best == null || b.Width * k > bb.Width * bestK)) { if (best != null) best.Dispose(); best = path; bb = b; bestK = k; }
                 else path.Dispose();
             }
             if (best == null) return false;
             using (best)
             using (var brush = new SolidBrush(c))
             {
-                if (Math.Max(bb.Width / r.Width, bb.Height / r.Height) < 0.85f) return false;
+                float w = bb.Width * bestK, h = bb.Height * bestK;
+                if (Math.Max(w / r.Width, h / r.Height) < 0.6f) return false;
                 // Kante auf ganze Pixel: die übrigen Linien liegen im Raster der Variante ganzzahlig dazu
-                float tx = (float)Math.Round(r.X + (r.Width - bb.Width) / 2f) - bb.X;
-                float ty = (float)Math.Round(r.Y + (r.Height - bb.Height) / 2f) - bb.Y;
-                using (var m = new Matrix()) { m.Translate(tx, ty); best.Transform(m); }
+                float tx = (float)Math.Round(r.X + (r.Width - w) / 2f), ty = (float)Math.Round(r.Y + (r.Height - h) / 2f);
+                using (var m = new Matrix())
+                {
+                    m.Translate(tx, ty);
+                    m.Scale(bestK, bestK);
+                    m.Translate(-bb.X, -bb.Y);
+                    best.Transform(m);
+                }
                 // Pixel als Fläche von x bis x+1 (Half) – sonst liegt die Pixelmitte auf der ganzen Zahl und jede
                 // 1-px-Linie wird zu zwei halbgrauen Pixeln (Andis Screenshot 26.12.)
                 var mode = g.SmoothingMode;
