@@ -1,0 +1,208 @@
+# Window2Desktop Tray Controller – Deutsch
+# Format: schluessel = Text   ({0}, {1} = Platzhalter, \n = Zeilenumbruch)
+# Neue Sprache: diese Datei als <sprachcode>.lang kopieren (z. B. fr.lang) und übersetzen.
+# Liegt sie im Ordner "lang" neben der EXE, wird sie automatisch angeboten.
+
+language.name = Deutsch
+
+common.ok = OK
+common.close = Schließen
+app.running = Window2Desktop Tray Controller läuft bereits (Symbol im Infobereich der Taskleiste).
+desktop.name = Desktop {0}
+
+# ---------- Schnellmenü ----------
+menu.drag = Ziehen
+menu.newTile = Kachel „Neuer Desktop“
+menu.keys = Tastatur
+menu.hotkeys = Tastenkürzel
+menu.messages = Statusmeldungen
+menu.autostart = Mit Windows starten
+menu.settings = Einstellungen …
+menu.about = Über Window2Desktop Tray Controller
+menu.quit = Beenden
+
+# ---------- Taste beim Ziehen ----------
+
+# ---------- Tastennamen ----------
+key.ctrl = Strg
+key.win = Win
+key.alt = Alt
+key.shift = Umschalt
+key.space = Leertaste
+key.pgup = Bild ↑
+key.pgdn = Bild ↓
+key.home = Pos1
+key.end = Ende
+key.ins = Einfg
+key.del = Entf
+key.enter = Eingabe
+key.num = Num {0}
+key.none = nicht belegt
+key.press = Tasten drücken …
+
+# ---------- Aktionen ----------
+hk.left = Nach links
+hk.right = Nach rechts
+hk.desktop = Auf Desktop {0}
+
+# ---------- Desktop-Auswahl ----------
+picker.new = Neuer Desktop
+picker.hint = Fenster über einem Desktop loslassen, um es dorthin zu verschieben. Taste loslassen bricht ab.
+picker.dropNew = Loslassen: neuen Desktop anlegen und Fenster dorthin
+picker.dropOn = Loslassen: Fenster auf „{0}“
+
+# ---------- Meldungen ----------
+msg.running = Window2Desktop Tray Controller läuft
+msg.running.sub = Fenster ziehen und dabei {0} gedrückt halten
+msg.moved = Auf Desktop {0} verschoben
+msg.moveFailed = Verschieben ging nicht
+msg.noDesktops = Desktops nicht abrufbar
+msg.hotkeysTaken = Tastenkürzel schon belegt
+
+# ---------- Positionen ----------
+pos.tl = Oben links
+pos.tc = Oben Mitte
+pos.tr = Oben rechts
+pos.ml = Mitte links
+pos.mc = Bildschirmmitte
+pos.mr = Mitte rechts
+pos.bl = Unten links
+pos.bc = Unten Mitte
+pos.br = Unten rechts
+
+# ---------- Virtuelle Desktops ----------
+vd.failed = {0} fehlgeschlagen (0x{1}).
+vd.connect = Verbindung zur Windows-Shell
+vd.views = Zugriff auf die Fensterliste
+vd.count = Desktops zählen
+vd.query = Desktops abfragen
+vd.current = Aktuellen Desktop abfragen
+vd.id = Desktop-Kennung lesen
+vd.move = Fenster verschieben
+vd.switch = Desktop wechseln
+vd.create = Neuen Desktop anlegen
+vd.unsupported = Diese Windows-Version kennt Window2Desktop Tray Controller noch nicht (Build {0}). Unterstützt: Windows 10 (ab 2004) und Windows 11 ab 23H2.
+vd.cantMove = Dieses Fenster lässt sich nicht auf einen anderen Desktop verschieben.
+vd.noDesktop = Desktop {0} gibt es nicht.
+
+# ---------- Über ----------
+about.title = Über Window2Desktop Tray Controller
+about.version = Version {0}
+about.desc = Wirft Fenster auf einen anderen virtuellen Desktop: Fenster an der Titelleiste ziehen, {0} gedrückt halten und über einem Desktop loslassen – oder per Tastenkürzel.
+about.license = MIT-Lizenz · enthält Fluent UI System Icons (MIT)
+about.interface = Schnittstelle: {0} · Build {1}
+about.notDetected = nicht erkannt
+about.showLicense = Lizenz anzeigen
+about.licenseTitle = Lizenzen
+
+# ---------- Einstellungen ----------
+settings.title = Window2Desktop Tray Controller – Einstellungen
+settings.tab.general = Allgemein
+settings.tab.drag = Ziehen
+settings.tab.keys = Tastenkürzel
+settings.tab.messages = Meldungen
+settings.about = Über …
+settings.seconds = {0} s
+
+settings.language = Sprache
+settings.language.auto = Wie Windows
+settings.theme = Darstellung
+settings.theme.system = Wie Windows
+settings.theme.light = Hell
+settings.theme.dark = Dunkel
+settings.startup = Start
+settings.iconStyle = Tray-Symbol
+settings.iconStyle.windows = Wie Windows (schlicht)
+settings.iconStyle.flat = In der gewählten Farbe
+settings.iconStyle.gloss = In der gewählten Farbe mit Glanz
+settings.color = Farbe
+settings.color.accent = Windows-Akzentfarbe
+settings.color.custom = Eigene Farbe
+settings.color.more = Weitere Farben …
+
+settings.pickerPos = Position
+settings.pickerPos.top = Oben
+settings.pickerPos.center = Mitte
+settings.pickerPos.bottom = Unten
+settings.pickerPos.mouse = Am Mauszeiger
+settings.shrink = Fenster beim Ziehen verkleinern
+settings.shrink.off = Aus
+settings.shrink.picker = Sofort, wenn die Auswahl erscheint
+settings.shrink.tile = Erst über einem Desktop
+settings.shrink.hint = Das Fenster schrumpft und hängt am Mauszeiger, solange die Auswahl offen ist – so sieht man die Desktops besser.
+settings.newTile = Kachel „Neuer Desktop“ anzeigen
+
+settings.keys.use = Tastenkürzel verwenden
+settings.keys.header = Aktives Fenster
+settings.keys.hint = Feld anklicken und die Kombination drücken – mit Strg, Alt oder Win. ✕ oder Entf löscht, Esc bricht ab. Oranges „!“: schon belegt. Zum Testen das Kürzel hier im Fenster drücken – ein grüner Haken zeigt, dass es ankommt.
+
+settings.messages = Statusmeldungen
+settings.messages.moved = Melden, wenn ein Fenster verschoben wurde (ohne Mitwechseln)
+settings.messages.position = Position
+settings.messages.size = Größe
+settings.messages.size.s = Klein
+settings.messages.size.m = Mittel
+settings.messages.size.l = Groß
+settings.messages.duration = Anzeigedauer
+settings.switch = Desktop-Wechsel
+settings.switch.show = Bei jedem Desktop-Wechsel groß einblenden
+settings.switch.hint = Erscheint bei jedem Wechsel – auch mit Strg + Win + ← / → oder über die Taskansicht.
+
+# ---------- 0.4: Ziehen/Tastenkürzel mit zwei Varianten, Farbe ----------
+menu.dragFollow = Mitwechseln
+menu.dragStay = Hier bleiben
+menu.editKeys = Tastenkürzel bearbeiten …
+menu.banner = Desktop-Wechsel anzeigen
+mouse.right = Rechte Maustaste
+mouse.middle = Mittlere Maustaste
+mouse.x1 = Maustaste 4
+mouse.x2 = Maustaste 5
+drag.press = Taste(n) drücken und loslassen …
+drag.conflict.same = Gleiche Taste wie bei der anderen Variante
+drag.conflict.fancyZones = Umschalt beißt sich mit FancyZones (läuft gerade)
+drag.conflict.fancyZonesMaybe = Umschalt nutzt auch FancyZones (PowerToys)
+drag.conflict.language = Windows wechselt damit ggf. die Tastatursprache
+drag.conflict.win = Win öffnet beim Loslassen das Startmenü
+picker.title.follow = Verschieben und mitwechseln
+picker.title.stay = Verschieben und auf diesem Desktop bleiben
+settings.col.follow = Verschieben und mitwechseln
+settings.col.stay = Verschieben, hier bleiben
+settings.color.usedFor = Wird verwendet für:
+settings.color.use.picker = Desktop-\nAuswahl
+settings.color.use.messages = Meldungen
+settings.color.use.switch = Desktop-\nWechsel
+settings.drag.intro = Fenster an der Titelleiste ziehen und die Taste(n) gedrückt halten – die Desktops erscheinen.
+settings.drag.keys = Ziehen
+settings.drag.combo = Taste(n) beim Ziehen
+settings.drag.hint = Feld anklicken, dann Taste(n) und/oder Maustaste drücken und loslassen – aufgenommen wird alles, was zusammen gedrückt war. ✕ oder Entf: nicht belegt.
+settings.drag.off = nicht belegt
+settings.drag.ok = Keine Konflikte bekannt
+settings.keys.takenTip = Belegt: Windows oder ein anderes Programm nutzt diese Kombination schon.
+menu.dragKey = Taste beim Ziehen
+menu.followDrag = Nach dem Ziehen mitwechseln
+menu.followKeys = Nach Tastenkürzel mitwechseln
+settings.expert.keys = Expertenmodus: zwei Kürzel je Aktion (mitwechseln / hier bleiben)
+settings.expert.drag = Expertenmodus: zwei Tastenkombinationen (mitwechseln / hier bleiben)
+settings.expert.hint = Die Spalte entscheidet, ob du auf den Ziel-Desktop wechselst.
+settings.followTarget = Nach dem Verschieben auf den Ziel-Desktop wechseln
+settings.col.combo = Tastenkombination
+settings.tray.dark = Dunkle Taskleiste
+settings.tray.light = Helle Taskleiste
+settings.reset.general = Darstellung zurücksetzen
+settings.reset.drag = Ziehen zurücksetzen
+settings.reset.keys = Tastenkürzel zurücksetzen
+settings.reset.messages = Meldungen zurücksetzen
+settings.shrink.size.xs = Sehr klein
+settings.shrink.size.s = Klein
+settings.shrink.size.m = Mittel
+settings.tray.number = Nummer des aktuellen Desktops anzeigen
+settings.picker = Desktop-Auswahl
+settings.picker.trigger = Erscheint
+settings.picker.size = Größe
+settings.picker.trigger.hold = Solange die Taste gedrückt ist
+settings.picker.trigger.toggle = Taste antippen (umschalten)
+settings.picker.trigger.auto = Immer beim Ziehen (ohne Taste)
+settings.picker.trigger.hint.hold = Taste beim Ziehen gedrückt halten – loslassen blendet die Auswahl aus.
+settings.picker.trigger.hint.toggle = Taste beim Ziehen einmal drücken – die Auswahl bleibt offen. Nochmal drücken oder Esc blendet sie aus.
+settings.picker.trigger.hint.auto = Die Auswahl erscheint, sobald ein Fenster an der Titelleiste bewegt wird (nicht beim Ändern der Größe). Esc blendet sie für diesen Zug aus.
+picker.hint.esc = Fenster über einem Desktop loslassen, um es dorthin zu verschieben. Esc bricht ab.

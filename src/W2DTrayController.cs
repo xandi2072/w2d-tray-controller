@@ -1,0 +1,5448 @@
+// Window2Desktop Tray Controller (kurz W2D Tray Controller, früher „Desktop-Werfer“) – Fenster per Ziehen oder Tastenkürzel
+// auf einen anderen virtuellen Desktop verschieben.
+// © 2026 Andreas Stegmann · MIT-Lizenz
+//
+// Kompiliert mit dem in Windows enthaltenen csc.exe (C# 5!) – siehe build.bat.
+// Optik wie AV Tray Controller: Palette, Theme, ModernRenderer, ModernForm/ModernButton, FluentIcons und die
+// Statuskarte sind von dort übernommen (gleiche Maße und Farben).
+//
+// Windows bietet keine offizielle Schnittstelle, um FREMDE Fenster auf einen anderen Desktop zu schieben.
+// Wie alle Tools dieser Art nutzt das Programm die internen Shell-Schnittstellen (IVirtualDesktopManagerInternal).
+// Deren Kennungen ändern sich mit großen Windows-Updates → Abschnitt „Virtuelle Desktops“, Tabelle Variants.
+
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Drawing.Text;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+using WinTimer = System.Windows.Forms.Timer;
+
+[assembly: AssemblyTitle("Window2Desktop Tray Controller")]
+[assembly: AssemblyProduct("Window2Desktop Tray Controller")]
+[assembly: AssemblyCopyright("© 2026 Andreas Stegmann")]
+[assembly: AssemblyVersion("0.5.0.0")]
+[assembly: AssemblyFileVersion("0.5.0.0")]
+
+namespace W2DTrayController
+{
+    // =======================================================================
+    // Programmstart
+    // =======================================================================
+    static class Program
+    {
+        // Name (Andi, 26.12.2026): voll „Window2Desktop Tray Controller“ (Familie mit „AV Tray Controller“),
+        // kurz „W2D Tray Controller“ (Tooltip); Id für EXE, Registry, Autostart, Mutex
+        public const string Name = "Window2Desktop Tray Controller";
+        public const string ShortName = "W2D Tray Controller";
+        public const string Id = "W2DTrayController";
+
+        [STAThread]
+        static void Main()
+        {
+            bool created;
+            using (var mutex = new Mutex(true, @"Local\" + Id, out created))
+            {
+                if (!created)
+                {
+                    L.Init();
+                    MessageBox.Show(L.T("app.running"), Name,
+                        MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                Dpi.Init();
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                Application.Run(new TrayApp());
+                GC.KeepAlive(mutex);
+            }
+        }
+    }
+
+    // =======================================================================
+    // Windows-Funktionen
+    // =======================================================================
+    static class Native
+    {
+        [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+        [StructLayout(LayoutKind.Sequential)] public struct SIZE { public int CX, CY; }
+        [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct MONITORINFO { public int cbSize; public RECT rcMonitor, rcWork; public uint dwFlags; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct WINDOWPLACEMENT { public int length, flags, showCmd; public POINT ptMin, ptMax; public RECT rcNormal; }
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        public struct BLENDFUNCTION { public byte BlendOp, BlendFlags, SourceConstantAlpha, AlphaFormat; }
+
+        public delegate void WinEventProc(IntPtr hook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
+
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr ctx);
+        [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr mon, int type, out uint x, out uint y);
+        [DllImport("ole32.dll")] public static extern int CoCreateInstance(ref Guid clsid, IntPtr outer, uint ctx, ref Guid iid, out IntPtr ppv);
+        [DllImport("user32.dll")] public static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr mod, WinEventProc proc, uint pid, uint tid, uint flags);
+        [DllImport("user32.dll")] public static extern bool UnhookWinEvent(IntPtr hook);
+        [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+        [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
+        [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT p, uint flags);
+        [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+        [DllImport("user32.dll")] public static extern bool GetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT wp);
+        [DllImport("user32.dll")] public static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT wp);
+        [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+        [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder sb, int max);
+        [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DllImport("user32.dll")] public static extern bool RegisterHotKey(IntPtr hwnd, int id, uint mods, uint vk);
+        [DllImport("user32.dll")] public static extern bool UnregisterHotKey(IntPtr hwnd, int id);
+        [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int cmd);
+        [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+        [DllImport("user32.dll")] public static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] public static extern int ReleaseDC(IntPtr hwnd, IntPtr dc);
+        [DllImport("user32.dll")] public static extern bool ReleaseCapture();
+        [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, ref bool value, uint ini);
+        [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern bool DeleteDC(IntPtr dc);
+        [DllImport("gdi32.dll")] public static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
+        [DllImport("gdi32.dll")] public static extern bool DeleteObject(IntPtr obj);
+        [DllImport("user32.dll")]
+        public static extern bool UpdateLayeredWindow(IntPtr hwnd, IntPtr dst, ref POINT pos, ref SIZE size, IntPtr src,
+            ref POINT srcPos, int key, ref BLENDFUNCTION blend, int flags);
+
+        public static bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+        public static string ClassOf(IntPtr hwnd)
+        {
+            var sb = new StringBuilder(256);
+            GetClassName(hwnd, sb, sb.Capacity);
+            return sb.ToString();
+        }
+
+        // Fertiges 32-Bit-Bild (mit Alphakanal) in ein Layered Window schieben
+        public static void PushLayered(IntPtr hwnd, Bitmap bmp, int x, int y, byte alpha)
+        {
+            IntPtr screen = GetDC(IntPtr.Zero);
+            IntPtr mem = CreateCompatibleDC(screen);
+            IntPtr hbmp = bmp.GetHbitmap(Color.FromArgb(0));
+            IntPtr old = SelectObject(mem, hbmp);
+            try
+            {
+                var size = new SIZE { CX = bmp.Width, CY = bmp.Height };
+                var src = new POINT();
+                var pos = new POINT { X = x, Y = y };
+                var blend = new BLENDFUNCTION { BlendOp = 0, BlendFlags = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
+                UpdateLayeredWindow(hwnd, screen, ref pos, ref size, mem, ref src, 0, ref blend, 2);   // ULW_ALPHA
+            }
+            finally
+            {
+                SelectObject(mem, old);
+                DeleteObject(hbmp);
+                DeleteDC(mem);
+                ReleaseDC(IntPtr.Zero, screen);
+            }
+        }
+    }
+
+    // Bildschirmskalierung wie im AV Tray Controller: Prozess „System-DPI“, Fenster in 96-DPI-Einheiten aufgebaut
+    // und hochskaliert (Dpi.F). Nur die Desktop-Auswahl rechnet pro Monitor (EnterPerMonitor), weil sie dort
+    // erscheint, wo gerade gezogen wird.
+    static class Dpi
+    {
+        public static float F = 1f;
+        static bool noThreadContext;
+
+        public static void Init()
+        {
+            try { Native.SetProcessDPIAware(); } catch (Exception) { }
+            try { using (var g = Graphics.FromHwnd(IntPtr.Zero)) F = g.DpiX / 96f; } catch (Exception) { F = 1f; }
+        }
+
+        public static int S(int v) { return (int)Math.Round(v * F); }
+        public static float S(float v) { return v * F; }
+        public static int Logical(int px) { return (int)Math.Ceiling(px / F); }
+
+        public static IntPtr EnterPerMonitor()
+        {
+            if (noThreadContext) return IntPtr.Zero;
+            try
+            {
+                IntPtr old = Native.SetThreadDpiAwarenessContext(new IntPtr(-4));                    // PER_MONITOR_AWARE_V2
+                if (old == IntPtr.Zero) old = Native.SetThreadDpiAwarenessContext(new IntPtr(-3));   // PER_MONITOR_AWARE
+                return old;
+            }
+            catch (EntryPointNotFoundException) { noThreadContext = true; return IntPtr.Zero; }
+        }
+
+        public static void Leave(IntPtr old)
+        {
+            if (old == IntPtr.Zero) return;
+            try { Native.SetThreadDpiAwarenessContext(old); } catch (Exception) { }
+        }
+
+        public static float ScaleOf(IntPtr monitor)
+        {
+            try
+            {
+                uint x, y;
+                if (Native.GetDpiForMonitor(monitor, 0, out x, out y) == 0 && x > 0) return x / 96f;
+            }
+            catch (Exception) { }
+            return F;
+        }
+    }
+
+    // =======================================================================
+    // Einstellungen (Registry HKCU\Software\W2DTrayController; frühere Namen DesktopWerfer / W2DController werden übernommen)
+    // =======================================================================
+    static class Settings
+    {
+        const string KeyPath = @"Software\W2DTrayController";
+        // frühere Namen: „Desktop-Werfer“ (bis 0.4) und kurz „WindowToDesktop Controller“ (0.5-Vorabstand)
+        static readonly string[] OldKeyPaths = { @"Software\W2DController", @"Software\DesktopWerfer" };
+        static readonly string[] OldRunNames = { "W2DController", "Desktop-Werfer" };
+        const string RunPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        // Werte als Text; ältere Versionen schrieben DWORDs – die werden genauso gelesen
+        public static string Get(string name, string def)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(KeyPath))
+                {
+                    object v = k == null ? null : k.GetValue(name);
+                    if (v is string) return (string)v;
+                    if (v is int) return ((int)v).ToString(CultureInfo.InvariantCulture);
+                    return def;
+                }
+            }
+            catch (Exception) { return def; }
+        }
+
+        public static void Put(string name, string value)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.CreateSubKey(KeyPath))
+                {
+                    if (value == null) k.DeleteValue(name, false);
+                    else k.SetValue(name, value, RegistryValueKind.String);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        static bool GetBool(string name, bool def) { return Get(name, def ? "1" : "0") == "1"; }
+        static void PutBool(string name, bool value) { Put(name, value ? "1" : "0"); }
+        static int GetInt(string name, int def)
+        {
+            int v;
+            return int.TryParse(Get(name, null), NumberStyles.Integer, CultureInfo.InvariantCulture, out v) ? v : def;
+        }
+        static void PutInt(string name, int value) { Put(name, value.ToString(CultureInfo.InvariantCulture)); }
+
+        // ältere Werte aufräumen: 0.1 „Trigger“, 0.2/0.3 „DragKey“/„FollowDrag“/„FollowKeys“ (jetzt je zwei Kombinationen)
+        public static void Migrate()
+        {
+            MigrateOldName();
+            foreach (var n in new[] { "Trigger", "DragKey" }) Put(n, null);
+        }
+
+        // Umbenennung: Einstellungen vom jüngsten früheren Namen übernehmen (erster vorhandener in OldKeyPaths),
+        // alte Schlüssel und Autostart-Einträge entfernen; Autostart mit neuem Programmpfad neu anlegen
+        static void MigrateOldName()
+        {
+            try
+            {
+                bool haveNew;
+                using (var nk = Registry.CurrentUser.OpenSubKey(KeyPath)) haveNew = nk != null;
+                foreach (var old in OldKeyPaths)
+                {
+                    if (!haveNew)
+                        using (var ok = Registry.CurrentUser.OpenSubKey(old))
+                            if (ok != null)
+                            {
+                                using (var target = Registry.CurrentUser.CreateSubKey(KeyPath))
+                                    foreach (var n in ok.GetValueNames()) target.SetValue(n, ok.GetValue(n), ok.GetValueKind(n));
+                                haveNew = true;
+                            }
+                    Registry.CurrentUser.DeleteSubKeyTree(old, false);
+                }
+            }
+            catch (Exception) { }
+            try
+            {
+                bool hadOld = false;
+                using (var k = Registry.CurrentUser.OpenSubKey(RunPath, true))
+                    if (k != null)
+                        foreach (var n in OldRunNames)
+                            if (k.GetValue(n) != null) { hadOld = true; k.DeleteValue(n, false); }
+                if (hadOld) Autostart = true;   // neuer Eintrag mit dem neuen Programmpfad
+            }
+            catch (Exception) { }
+        }
+
+        // ---------- Ziehen ----------
+        // Tasten beim Ziehen (DragCombo-Bitmaske): verschieben und mitwechseln / verschieben, hier bleiben; 0 = nicht belegt
+        public static int DragFollow { get { return GetInt("DragFollow", DragCombo.Ctrl); } set { PutInt("DragFollow", value); } }
+        public static int DragStay { get { return GetInt("DragStay", DragCombo.Ctrl | DragCombo.Alt); } set { PutInt("DragStay", value); } }
+        // Einfacher Modus (Standard): eine Kombination, Schalter „mitwechseln“. Fortgeschritten: zwei Kombinationen.
+        public static bool DragExpert { get { return GetBool("DragExpert", false); } set { PutBool("DragExpert", value); } }
+        public static bool FollowDrag { get { return GetBool("FollowDrag", true); } set { PutBool("FollowDrag", value); } }
+        public static bool ShowNewTile { get { return GetBool("ShowNewTile", true); } set { PutBool("ShowNewTile", value); } }
+
+        // Wann erscheint die Desktop-Auswahl: Taste gedrückt halten / Taste antippen (umschalten) / immer beim Ziehen
+        public const string TriggerHold = "hold", TriggerToggle = "toggle", TriggerAuto = "auto";
+        public static readonly string[] PickerTriggers = { TriggerHold, TriggerToggle, TriggerAuto };
+        public static string PickerTrigger
+        {
+            get { string v = Get("PickerTrigger", TriggerHold); return Array.IndexOf(PickerTriggers, v) >= 0 ? v : TriggerHold; }
+            set { Put("PickerTrigger", value); }
+        }
+        // Größe der Desktop-Auswahl (Faktor auf Kacheln, Schrift, Abstände)
+        public static readonly string[] PickerSizes = { "s", "m", "l" };
+        public static string PickerSize
+        {
+            get { string v = Get("PickerSize", "m"); return Array.IndexOf(PickerSizes, v) >= 0 ? v : "m"; }
+            set { Put("PickerSize", value); }
+        }
+        public static float PickerScale { get { string v = PickerSize; return v == "s" ? 0.8f : v == "l" ? 1.25f : 1f; } }
+
+        // Position der Desktop-Auswahl
+        public const string PickTop = "top", PickCenter = "center", PickBottom = "bottom", PickMouse = "mouse";
+        public static readonly string[] PickPositions = { PickTop, PickCenter, PickBottom, PickMouse };
+        public static string PickerPosition
+        {
+            get { string v = Get("PickerPosition", PickCenter); return Array.IndexOf(PickPositions, v) >= 0 ? v : PickCenter; }
+            set { Put("PickerPosition", value); }
+        }
+
+        // Fenster beim Ziehen verkleinern: aus / solange die Taste gedrückt ist ("picker") / erst über einer Desktop-Kachel
+        public const string ShrinkOff = "off", ShrinkPicker = "picker", ShrinkTile = "tile";
+        public static readonly string[] ShrinkModes = { ShrinkOff, ShrinkPicker, ShrinkTile };
+        public static string ShrinkMode
+        {
+            get { string v = Get("ShrinkMode", ShrinkTile); return Array.IndexOf(ShrinkModes, v) >= 0 ? v : ShrinkTile; }
+            set { Put("ShrinkMode", value); }
+        }
+
+        // Größe des verkleinerten Fensters (längere Seite): sehr klein 170, klein 260, mittel 380 px (bei 100 %)
+        public static readonly string[] ShrinkSizes = { "xs", "s", "m" };
+        public static string ShrinkSize
+        {
+            get { string v = Get("ShrinkSize", "xs"); return Array.IndexOf(ShrinkSizes, v) >= 0 ? v : "xs"; }   // Standard sehr klein (Andi)
+            set { Put("ShrinkSize", value); }
+        }
+        public static int ShrinkPixels { get { string v = ShrinkSize; return v == "m" ? 380 : v == "s" ? 260 : 170; } }
+
+        // ---------- Tastenkürzel ----------
+        public static bool HotkeysEnabled { get { return GetBool("Hotkeys", true); } set { PutBool("Hotkeys", value); } }
+        public static bool KeysExpert { get { return GetBool("KeysExpert", false); } set { PutBool("KeysExpert", value); } }
+        public static bool FollowKeys { get { return GetBool("FollowKeys", true); } set { PutBool("FollowKeys", value); } }
+
+        // ---------- Meldungen ----------
+        public static bool Messages { get { return GetBool("Messages", true); } set { PutBool("Messages", value); } }
+        // wie AV Tray Controller: 3×3 Positionen, Größe klein/mittel/groß, Dauer in ms (inkl. Ein-/Ausblenden)
+        public static readonly string[] MessagePositions = { "tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br" };
+        public static string MessagePositionName(int i) { return L.T("pos." + MessagePositions[i]); }
+        public static string MessagePosition
+        {
+            get { string v = Get("MessagePosition", "mc"); return Array.IndexOf(MessagePositions, v) >= 0 ? v : "mc"; }
+            set { Put("MessagePosition", value); }
+        }
+        public static readonly string[] MessageSizes = { "s", "m", "l" };
+        public static string MessageSize
+        {
+            get { string v = Get("MessageSize", "s"); return Array.IndexOf(MessageSizes, v) >= 0 ? v : "s"; }
+            set { Put("MessageSize", value); }
+        }
+        public static int MessageDuration
+        {
+            get { return Math.Max(500, Math.Min(10000, GetInt("MessageDuration", 2000))); }
+            set { PutInt("MessageDuration", value); }
+        }
+        // große Einblendung bei jedem Desktop-Wechsel
+        public static bool SwitchBanner { get { return GetBool("SwitchBanner", true); } set { PutBool("SwitchBanner", value); } }
+        public static int SwitchBannerDuration
+        {
+            get { return Math.Max(500, Math.Min(5000, GetInt("SwitchBannerDuration", 1000))); }
+            set { PutInt("SwitchBannerDuration", value); }
+        }
+        public static string SwitchBannerPosition
+        {
+            get { string v = Get("SwitchBannerPosition", "mc"); return Array.IndexOf(MessagePositions, v) >= 0 ? v : "mc"; }
+            set { Put("SwitchBannerPosition", value); }
+        }
+        public static string SwitchBannerSize
+        {
+            get { string v = Get("SwitchBannerSize", "s"); return Array.IndexOf(MessageSizes, v) >= 0 ? v : "s"; }
+            set { Put("SwitchBannerSize", value); }
+        }
+
+        // ---------- Darstellung und Farben (wie AV Tray Controller) ----------
+        public static string ThemeMode
+        {
+            get { string v = Get("ThemeMode", Theme.ModeSystem); return v == Theme.ModeLight || v == Theme.ModeDark ? v : Theme.ModeSystem; }
+            set { Put("ThemeMode", value); }
+        }
+        public const string LookWindows = "windows", LookColor = "color";
+        public static string IconLook { get { return Get("IconLook", LookWindows) == LookColor ? LookColor : LookWindows; } set { Put("IconLook", value); } }
+        public static bool IconColored { get { return IconLook == LookColor; } }
+        public const string EffectFlat = "flat", EffectGloss = "gloss";
+        public static string IconEffect { get { return Get("IconEffect", EffectGloss) == EffectFlat ? EffectFlat : EffectGloss; } set { Put("IconEffect", value); } }
+        public const string ColorAccent = "accent";
+        // "accent" = Windows-Akzentfarbe oder #RRGGBB
+        public static string Color { get { return Get("Color", ColorAccent); } set { Put("Color", value); } }
+        // zuletzt gewählte eigene Farbe, bleibt im Feld „Eigene Farbe“
+        public static string ColorCustom { get { return Get("ColorCustom", null); } set { Put("ColorCustom", value); } }
+
+        // Tray-Symbol zeigt die Nummer des aktuellen Desktops (Bildschirm mit Zahl)
+        public static bool TrayNumber { get { return GetBool("TrayNumber", false); } set { PutBool("TrayNumber", value); } }
+
+        public static bool FirstRunDone { get { return GetBool("FirstRunDone", false); } set { PutBool("FirstRunDone", value); } }
+
+        public static bool Autostart
+        {
+            get
+            {
+                try { using (var k = Registry.CurrentUser.OpenSubKey(RunPath)) return k != null && k.GetValue(Program.Id) != null; }
+                catch (Exception) { return false; }
+            }
+            set
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.CreateSubKey(RunPath))
+                    {
+                        if (value) k.SetValue(Program.Id, "\"" + Application.ExecutablePath + "\"");
+                        else k.DeleteValue(Program.Id, false);
+                    }
+                }
+                catch (Exception) { }
+            }
+        }
+    }
+
+    // Tasten beim Ziehen: frei aufgenommene Kombination aus Zusatztasten und Maustasten (Bitmaske).
+    // Zwei Kombinationen: „verschieben und mitwechseln“ und „verschieben, hier bleiben“.
+    static class DragCombo
+    {
+        public const int Ctrl = 1, Alt = 2, Shift = 4, Win = 8, Right = 16, Middle = 32, X1 = 64, X2 = 128;
+        public const int ModeNone = 0, ModeFollow = 1, ModeStay = 2;
+
+        // gerade gedrückte Tasten (linke Maustaste zählt nicht – mit ihr wird gezogen)
+        public static int Pressed()
+        {
+            int m = 0;
+            if (Native.KeyDown(0x11)) m |= Ctrl;
+            if (Native.KeyDown(0x12)) m |= Alt;
+            if (Native.KeyDown(0x10)) m |= Shift;
+            if (Native.KeyDown(0x5B) || Native.KeyDown(0x5C)) m |= Win;
+            if (Native.KeyDown(SystemInformation.MouseButtonsSwapped ? 0x01 : 0x02)) m |= Right;
+            if (Native.KeyDown(0x04)) m |= Middle;
+            if (Native.KeyDown(0x05)) m |= X1;
+            if (Native.KeyDown(0x06)) m |= X2;
+            return m;
+        }
+
+        public static int Match(int mask)
+        {
+            if (mask == 0) return ModeNone;
+            // einfacher Modus: eine Kombination, ob mitgewechselt wird, entscheidet der Schalter
+            if (!Settings.DragExpert)
+                return mask == Settings.DragFollow ? (Settings.FollowDrag ? ModeFollow : ModeStay) : ModeNone;
+            if (mask == Settings.DragFollow) return ModeFollow;
+            if (mask == Settings.DragStay) return ModeStay;
+            return ModeNone;
+        }
+
+        // Kombination für eine Art (im einfachen Modus gibt es keine zweite – dann 0)
+        public static int MaskOf(int mode) { if (!Settings.DragExpert) return 0; return mode == ModeStay ? Settings.DragStay : mode == ModeFollow ? Settings.DragFollow : 0; }
+
+        public static string Text(int mask)
+        {
+            if (mask == 0) return L.T("key.none");
+            var parts = new List<string>();
+            if ((mask & Ctrl) != 0) parts.Add(L.T("key.ctrl"));
+            if ((mask & Win) != 0) parts.Add(L.T("key.win"));
+            if ((mask & Alt) != 0) parts.Add(L.T("key.alt"));
+            if ((mask & Shift) != 0) parts.Add(L.T("key.shift"));
+            if ((mask & Right) != 0) parts.Add(L.T("mouse.right"));
+            if ((mask & Middle) != 0) parts.Add(L.T("mouse.middle"));
+            if ((mask & X1) != 0) parts.Add(L.T("mouse.x1"));
+            if ((mask & X2) != 0) parts.Add(L.T("mouse.x2"));
+            return string.Join(" + ", parts.ToArray());
+        }
+
+        static bool FancyZonesRunning()
+        {
+            try { return System.Diagnostics.Process.GetProcessesByName("PowerToys.FancyZones").Length > 0; }
+            catch (Exception) { return false; }
+        }
+
+        // Bekannte Konflikte als Hinweis (null = keine bekannt)
+        public static string Conflict(int mask, int other)
+        {
+            if (mask == 0) return null;
+            if (mask == other) return L.T("drag.conflict.same");
+            var list = new List<string>();
+            if ((mask & Shift) != 0) list.Add(L.T(FancyZonesRunning() ? "drag.conflict.fancyZones" : "drag.conflict.fancyZonesMaybe"));
+            if (mask == (Alt | Shift) || mask == (Ctrl | Shift)) list.Add(L.T("drag.conflict.language"));
+            if ((mask & Win) != 0) list.Add(L.T("drag.conflict.win"));
+            return list.Count == 0 ? null : string.Join(" · ", list.ToArray());
+        }
+    }
+
+    // Frei belegbare Tastenkürzel: je Aktion zwei Varianten (mitwechseln / hier bleiben),
+    // in der Registry als "Tasten:Taste" (HK.<id>), leer = nicht belegt, fehlt = Standard
+    sealed class HotkeyAction
+    {
+        public string Id, Name;   // Name = Textschlüssel, ggf. mit ":Zahl" als Platzhalter
+        public int Code;          // WM_HOTKEY-Kennung
+        public bool Stay;         // Variante „hier bleiben“
+        public uint DefMods, DefVk;
+        public string Label
+        {
+            get
+            {
+                int c = Name.IndexOf(':');
+                return c < 0 ? L.T(Name) : L.T(Name.Substring(0, c), Name.Substring(c + 1));
+            }
+        }
+    }
+
+    static class Hotkeys
+    {
+        [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
+
+        public const uint Alt = 0x1, Ctrl = 0x2, Shift = 0x4, Win = 0x8;
+        public const int CodeLeft = 1, CodeRight = 2, CodeDesktop1 = 11, StayOffset = 100;   // CodeDesktop1 … +8 = Desktop 1 … 9
+        public static readonly List<HotkeyAction> Actions = new List<HotkeyAction>();
+
+        static Hotkeys()
+        {
+            // Standard (Andi, 25.12.2026): nur links/rechts belegt – mitwechseln Strg + Umschalt, hier bleiben Strg + Alt + Umschalt;
+            // Desktop 1–9 bleiben frei (wer sie nutzen will, legt sie selbst fest)
+            AddPair("right", "hk.right", CodeRight, 0x27, Ctrl | Shift, Ctrl | Alt | Shift);
+            AddPair("left", "hk.left", CodeLeft, 0x25, Ctrl | Shift, Ctrl | Alt | Shift);
+            for (int i = 1; i <= 9; i++) AddPair("d" + i, "hk.desktop:" + i, CodeDesktop1 + i - 1, 0, 0, 0);
+        }
+
+        static void AddPair(string id, string name, int code, uint vk, uint followMods, uint stayMods)
+        {
+            Actions.Add(new HotkeyAction { Id = id, Name = name, Code = code, Stay = false, DefMods = followMods, DefVk = vk });
+            Actions.Add(new HotkeyAction { Id = id + ".stay", Name = name, Code = code + StayOffset, Stay = true, DefMods = stayMods, DefVk = vk });
+        }
+
+        public static HotkeyAction ById(string id)
+        {
+            foreach (var a in Actions) if (a.Id == id) return a;
+            return null;
+        }
+
+        public static HotkeyAction ByCode(int code)
+        {
+            foreach (var a in Actions) if (a.Code == code) return a;
+            return null;
+        }
+
+        public static void Get(HotkeyAction a, out uint mods, out uint vk)
+        {
+            string v = Settings.Get("HK." + a.Id, null);
+            if (v == null) { mods = a.DefMods; vk = a.DefVk; return; }
+            var parts = v.Split(':');
+            if (parts.Length != 2 || !uint.TryParse(parts[0], out mods) || !uint.TryParse(parts[1], out vk) || vk == 0) { mods = 0; vk = 0; }
+        }
+
+        public static void Set(HotkeyAction a, uint mods, uint vk) { Settings.Put("HK." + a.Id, vk == 0 ? "" : mods + ":" + vk); }
+
+        // z. B. "Strg + Win + Alt + ←"
+        public static string Text(uint mods, uint vk)
+        {
+            if (vk == 0) return L.T("key.none");
+            var parts = new List<string>();
+            if ((mods & Ctrl) != 0) parts.Add(L.T("key.ctrl"));
+            if ((mods & Win) != 0) parts.Add(L.T("key.win"));
+            if ((mods & Alt) != 0) parts.Add(L.T("key.alt"));
+            if ((mods & Shift) != 0) parts.Add(L.T("key.shift"));
+            parts.Add(KeyName(vk));
+            return string.Join(" + ", parts.ToArray());
+        }
+
+        static string KeyName(uint vk)
+        {
+            var k = (Keys)vk;
+            switch (k)
+            {
+                case Keys.Left: return "←";
+                case Keys.Right: return "→";
+                case Keys.Up: return "↑";
+                case Keys.Down: return "↓";
+                case Keys.Space: return L.T("key.space");
+                case Keys.PageUp: return L.T("key.pgup");
+                case Keys.PageDown: return L.T("key.pgdn");
+                case Keys.Home: return L.T("key.home");
+                case Keys.End: return L.T("key.end");
+                case Keys.Insert: return L.T("key.ins");
+                case Keys.Delete: return L.T("key.del");
+                case Keys.Return: return L.T("key.enter");
+                case Keys.Tab: return "Tab";
+            }
+            if (k >= Keys.F1 && k <= Keys.F24) return k.ToString();
+            if (k >= Keys.NumPad0 && k <= Keys.NumPad9) return L.T("key.num", (char)('0' + (k - Keys.NumPad0)));
+            uint c = MapVirtualKey(vk, 2 /* MAPVK_VK_TO_CHAR */) & 0x7FFF;
+            if (c > 32) return char.ToUpper((char)c).ToString();
+            return k.ToString();
+        }
+    }
+
+    // =======================================================================
+    // Virtuelle Desktops (interne Shell-Schnittstellen, roh über die vtable aufgerufen)
+    // =======================================================================
+    sealed class VDException : Exception
+    {
+        public VDException(string message) : base(message) { }
+    }
+
+    sealed class DesktopInfo
+    {
+        public Guid Id;
+        public string Name;
+    }
+
+    sealed class VDSession : IDisposable
+    {
+        static readonly Guid CLSID_ImmersiveShell = new Guid("C2F03A33-21F5-47FA-B4BB-156362A2F239");
+        static readonly Guid SID_VDManagerInternal = new Guid("C5E0CDCA-7B6E-41B2-9FC4-D93975CC467B");
+        static readonly Guid IID_IServiceProvider = new Guid("6D5140C1-7436-11CE-8034-00AA006009FA");
+        static readonly Guid IID_ViewCollection = new Guid("1841C6D7-4F9D-42C0-AF41-8747538F10E5");
+
+        sealed class Variant
+        {
+            public readonly string Name;
+            public readonly Guid Manager, Desktop;
+            public readonly int CreateSlot;
+            public Variant(string name, string manager, string desktop, int createSlot)
+            {
+                Name = name; Manager = new Guid(manager); Desktop = new Guid(desktop); CreateSlot = createSlot;
+            }
+        }
+
+        // IVirtualDesktopManagerInternal je Windows-Version. Die ersten Methoden haben überall dieselbe Lage:
+        // 3 GetCount, 4 MoveViewToDesktop, 5 CanViewMoveDesktops, 6 GetCurrentDesktop, 7 GetDesktops,
+        // 8 GetAdjacentDesktop, 9 SwitchDesktop. 24H2 schiebt SwitchDesktopAndMoveForegroundView (10) ein,
+        // daher liegt CreateDesktop dort auf 11, sonst auf 10. IVirtualDesktop: 3 IsViewVisible, 4 GetId.
+        static readonly Variant[] Variants =
+        {
+            new Variant("Windows 11 24H2+", "53F5CA0B-158F-4124-900C-057158060B27", "3F07F4BE-B107-441A-AF0F-39D82529072C", 11),
+            new Variant("Windows 11 23H2",           "A3175F2D-239C-4BD2-8AA0-EEBA8B0B138E", "3F07F4BE-B107-441A-AF0F-39D82529072C", 10),
+            new Variant("Windows 10",                "F31574D6-B682-4CDC-BD56-1827860ABEC6", "FF72FFDD-BE7E-43FC-9C03-AD81681E88E4", 10),
+        };
+
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnQueryService(IntPtr self, ref Guid service, ref Guid iid, out IntPtr ppv);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnOutInt(IntPtr self, out int value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnOutPtr(IntPtr self, out IntPtr value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnPtr(IntPtr self, IntPtr a);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnPtrPtr(IntPtr self, IntPtr a, IntPtr b);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnPtrOutPtr(IntPtr self, IntPtr a, out IntPtr value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnOutGuid(IntPtr self, out Guid value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnOutUInt(IntPtr self, out uint value);
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnGetAt(IntPtr self, uint index, ref Guid iid, out IntPtr value);
+
+        IntPtr shell, manager, views;
+        Variant variant;
+
+        static Delegate Slot(IntPtr obj, int slot, Type type)
+        {
+            IntPtr vtable = Marshal.ReadIntPtr(obj);
+            IntPtr fn = Marshal.ReadIntPtr(vtable, slot * IntPtr.Size);
+            return Marshal.GetDelegateForFunctionPointer(fn, type);
+        }
+
+        static void Check(int hr, string what)
+        {
+            if (hr < 0) throw new VDException(L.T("vd.failed", L.T(what), hr.ToString("X8")));
+        }
+
+        static void Release(IntPtr p) { if (p != IntPtr.Zero) Marshal.Release(p); }
+
+        public static string WindowsBuild
+        {
+            get
+            {
+                try
+                {
+                    using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                    {
+                        object b = k == null ? null : k.GetValue("CurrentBuild");
+                        object u = k == null ? null : k.GetValue("UBR");
+                        return (b ?? "?") + (u is int ? "." + u : "");
+                    }
+                }
+                catch (Exception) { return "?"; }
+            }
+        }
+
+        // Für jede Aktion eine neue Sitzung: übersteht so auch einen Neustart des Explorers
+        public static VDSession Open()
+        {
+            var s = new VDSession();
+            try { s.Init(); }
+            catch { s.Dispose(); throw; }
+            return s;
+        }
+
+        void Init()
+        {
+            Guid clsid = CLSID_ImmersiveShell, iid = IID_IServiceProvider;
+            Check(Native.CoCreateInstance(ref clsid, IntPtr.Zero, 0x17, ref iid, out shell), "vd.connect");
+            var qs = (FnQueryService)Slot(shell, 3, typeof(FnQueryService));
+
+            Guid sid = IID_ViewCollection, vid = IID_ViewCollection;
+            Check(qs(shell, ref sid, ref vid, out views), "vd.views");
+
+            foreach (var v in Variants)
+            {
+                Guid msid = SID_VDManagerInternal, miid = v.Manager;
+                IntPtr m;
+                if (qs(shell, ref msid, ref miid, out m) >= 0 && m != IntPtr.Zero)
+                {
+                    manager = m;
+                    variant = v;
+                    return;
+                }
+            }
+            throw new VDException(L.T("vd.unsupported", WindowsBuild));
+        }
+
+        public string VariantName { get { return variant == null ? "?" : variant.Name; } }
+
+        int Count()
+        {
+            int n;
+            Check(((FnOutInt)Slot(manager, 3, typeof(FnOutInt)))(manager, out n), "vd.count");
+            return n;
+        }
+
+        // Alle Desktops in Anzeigereihenfolge (Aufrufer gibt die Zeiger frei)
+        List<IntPtr> DesktopPointers()
+        {
+            IntPtr array;
+            Check(((FnOutPtr)Slot(manager, 7, typeof(FnOutPtr)))(manager, out array), "vd.query");
+            var list = new List<IntPtr>();
+            try
+            {
+                uint n;
+                Check(((FnOutUInt)Slot(array, 3, typeof(FnOutUInt)))(array, out n), "vd.query");
+                var getAt = (FnGetAt)Slot(array, 4, typeof(FnGetAt));
+                for (uint i = 0; i < n; i++)
+                {
+                    Guid iid = variant.Desktop;
+                    IntPtr d;
+                    int hr = getAt(array, i, ref iid, out d);
+                    if (hr < 0)
+                    {
+                        ReleaseAll(list);
+                        throw new VDException(L.T("vd.unsupported", WindowsBuild + ", 0x" + hr.ToString("X8")));
+                    }
+                    list.Add(d);
+                }
+            }
+            finally { Release(array); }
+            return list;
+        }
+
+        static void ReleaseAll(List<IntPtr> list)
+        {
+            foreach (var p in list) Release(p);
+            list.Clear();
+        }
+
+        static Guid IdOf(IntPtr desktop)
+        {
+            Guid id;
+            Check(((FnOutGuid)Slot(desktop, 4, typeof(FnOutGuid)))(desktop, out id), "vd.id");
+            return id;
+        }
+
+        static string NameOf(Guid id, int index)
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\VirtualDesktops\Desktops\" +
+                                                               id.ToString("B").ToUpperInvariant()))
+                {
+                    string name = k == null ? null : k.GetValue("Name") as string;
+                    if (!string.IsNullOrEmpty(name)) return name;
+                }
+            }
+            catch (Exception) { }
+            return L.T("desktop.name", index + 1);
+        }
+
+        // Kennung des aktuellen Desktops (für die Erkennung von Desktop-Wechseln)
+        public Guid CurrentId()
+        {
+            IntPtr cur;
+            Check(((FnOutPtr)Slot(manager, 6, typeof(FnOutPtr)))(manager, out cur), "vd.current");
+            try { return IdOf(cur); }
+            finally { Release(cur); }
+        }
+
+        public List<DesktopInfo> GetDesktops(out int current)
+        {
+            current = -1;
+            var result = new List<DesktopInfo>();
+            IntPtr cur;
+            Check(((FnOutPtr)Slot(manager, 6, typeof(FnOutPtr)))(manager, out cur), "vd.current");
+            Guid curId;
+            try { curId = IdOf(cur); }
+            finally { Release(cur); }
+
+            var ptrs = DesktopPointers();
+            try
+            {
+                for (int i = 0; i < ptrs.Count; i++)
+                {
+                    var d = new DesktopInfo();
+                    d.Id = IdOf(ptrs[i]);
+                    d.Name = NameOf(d.Id, i);
+                    if (d.Id == curId) current = i;
+                    result.Add(d);
+                }
+            }
+            finally { ReleaseAll(ptrs); }
+            return result;
+        }
+
+        IntPtr ViewOf(IntPtr hwnd)
+        {
+            var getView = (FnPtrOutPtr)Slot(views, 6, typeof(FnPtrOutPtr));   // IApplicationViewCollection::GetViewForHwnd
+            IntPtr view;
+            int hr = getView(views, hwnd, out view);
+            if (hr < 0 || view == IntPtr.Zero)
+            {
+                IntPtr owner = Native.GetAncestor(hwnd, 3);   // GA_ROOTOWNER – z. B. bei Dialogen das Hauptfenster
+                if (owner != IntPtr.Zero && owner != hwnd) hr = getView(views, owner, out view);
+            }
+            if (hr < 0 || view == IntPtr.Zero)
+                throw new VDException(L.T("vd.cantMove"));
+            return view;
+        }
+
+        public void MoveWindow(IntPtr hwnd, int index, bool follow)
+        {
+            var ptrs = DesktopPointers();
+            try
+            {
+                if (index < 0 || index >= ptrs.Count) throw new VDException(L.T("vd.noDesktop", index + 1));
+                IntPtr view = ViewOf(hwnd);
+                try
+                {
+                    Check(((FnPtrPtr)Slot(manager, 4, typeof(FnPtrPtr)))(manager, view, ptrs[index]), "vd.move");
+                    if (follow) Check(((FnPtr)Slot(manager, 9, typeof(FnPtr)))(manager, ptrs[index]), "vd.switch");
+                }
+                finally { Release(view); }
+            }
+            finally { ReleaseAll(ptrs); }
+        }
+
+        // Legt einen Desktop am Ende an und liefert seine Nummer (0-basiert)
+        public int CreateDesktop()
+        {
+            IntPtr d;
+            Check(((FnOutPtr)Slot(manager, variant.CreateSlot, typeof(FnOutPtr)))(manager, out d), "vd.create");
+            Release(d);
+            return Count() - 1;
+        }
+
+        public void Dispose()
+        {
+            Release(manager); manager = IntPtr.Zero;
+            Release(views); views = IntPtr.Zero;
+            Release(shell); shell = IntPtr.Zero;
+        }
+    }
+
+    // =======================================================================
+    // Farben und Darstellung (aus AV Tray Controller)
+    // =======================================================================
+    static class Theme
+    {
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        public static readonly Font MenuFont = new Font("Segoe UI", 9.75f);
+
+        // Darstellung wie im AV Tray Controller: "system" (wie Windows), "light" oder "dark"
+        public const string ModeSystem = "system", ModeLight = "light", ModeDark = "dark";
+
+        public static bool IsDark
+        {
+            get
+            {
+                string mode = Settings.ThemeMode;
+                if (mode == ModeLight) return false;
+                if (mode == ModeDark) return true;
+                return TaskbarDark;
+            }
+        }
+
+        // Taskleiste hell oder dunkel (unabhängig von der App-Darstellung) – für das Tray-Symbol
+        public static bool TaskbarDark
+        {
+            get
+            {
+                try
+                {
+                    using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
+                    {
+                        object v = k == null ? null : k.GetValue("SystemUsesLightTheme");
+                        return v is int && (int)v == 0;
+                    }
+                }
+                catch (Exception) { return false; }
+            }
+        }
+
+        public static readonly bool IsWin11 = GetBuild() >= 22000;
+
+        static int GetBuild()
+        {
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
+                {
+                    int b;
+                    return k != null && int.TryParse(k.GetValue("CurrentBuildNumber") as string, out b) ? b : 0;
+                }
+            }
+            catch (Exception) { return 0; }
+        }
+
+        // Windows 11: echte abgerundete Ecken mit Rahmen und Schatten
+        public static void RoundCorners(IntPtr hwnd)
+        {
+            if (!IsWin11) return;
+            try
+            {
+                int round = 2;   // DWMWCP_ROUND
+                DwmSetWindowAttribute(hwnd, 33 /* DWMWA_WINDOW_CORNER_PREFERENCE */, ref round, sizeof(int));
+            }
+            catch (Exception) { }
+        }
+
+        public static void StyleDropDown(ToolStripDropDown dd)
+        {
+            dd.Font = MenuFont;
+            dd.ImageScalingSize = new Size(Dpi.S(16), Dpi.S(16));   // Häkchen-Spalte mitskalieren
+            // Luft über dem ersten und unter dem letzten Eintrag (Padding des Menüs selbst wird ignoriert)
+            dd.Opening += (s, e) => ApplyEdgeMargins(dd);
+            dd.HandleCreated += (s, e) => RoundCorners(dd.Handle);
+            dd.Opened += (s, e) => SpaceFromParent(dd);
+            dd.ItemAdded += (s, e) => StyleItem(e.Item);
+            foreach (ToolStripItem i in dd.Items) StyleItem(i);
+        }
+
+        // Untermenüs: kleiner Abstand zum übergeordneten Menü, erster Eintrag auf Höhe des öffnenden Eintrags
+        static void SpaceFromParent(ToolStripDropDown dd)
+        {
+            if (dd.OwnerItem == null || dd.OwnerItem.Owner == null) return;
+            var parent = dd.OwnerItem.Owner;
+            if (!(parent is ToolStripDropDown)) return;
+            var pr = parent.RectangleToScreen(parent.ClientRectangle);
+            int gap = Dpi.S(4);
+            var area = Screen.FromRectangle(pr).WorkingArea;
+            int x = dd.Left;
+            if (dd.Left >= pr.Left + pr.Width / 2)
+            {
+                if (pr.Right + gap + dd.Width <= area.Right) x = pr.Right + gap;
+            }
+            else
+            {
+                if (pr.Left - gap - dd.Width >= area.Left) x = pr.Left - gap - dd.Width;
+            }
+            int y = dd.Top;
+            ToolStripItem first = null;
+            foreach (ToolStripItem i in dd.Items) if (i.Available) { first = i; break; }
+            if (first != null)
+            {
+                int ownerTop = parent.PointToScreen(dd.OwnerItem.Bounds.Location).Y;
+                y = ownerTop - first.Bounds.Top;
+                if (y + dd.Height > area.Bottom) y = area.Bottom - dd.Height;
+                if (y < area.Top) y = area.Top;
+            }
+            if (x != dd.Left || y != dd.Top) dd.Location = new Point(x, y);
+        }
+
+        static void ApplyEdgeMargins(ToolStripDropDown dd)
+        {
+            ToolStripItem first = null, last = null;
+            foreach (ToolStripItem i in dd.Items)
+            {
+                if (!i.Available) continue;
+                if (first == null) first = i;
+                last = i;
+                if (!(i is ToolStripSeparator)) i.Margin = Padding.Empty;
+            }
+            if (first == null) return;
+            int m = Dpi.S(6);
+            first.Margin = new Padding(0, m, 0, first == last ? m : 0);
+            if (last != first) last.Margin = new Padding(0, 0, 0, m);
+        }
+
+        static void StyleItem(ToolStripItem item)
+        {
+            if (!(item is ToolStripSeparator)) item.Padding = new Padding(0, Dpi.S(5), 0, Dpi.S(5));
+        }
+    }
+
+    static class Palette
+    {
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+        public static bool Dark = Theme.IsDark;
+        static Color accent = ReadAccent();
+        static Color[] accentPalette = ReadAccentPalette();
+
+        public static void Refresh()
+        {
+            Dark = Theme.IsDark;
+            ModernRenderer.Dark = Dark;
+            accent = ReadAccent();
+            accentPalette = ReadAccentPalette();
+        }
+
+        // HKCU\...\Explorer\Accent\AccentPalette: 8 Farben à 4 Byte (R, G, B, A)
+        static Color[] ReadAccentPalette()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent"))
+                {
+                    var b = k == null ? null : k.GetValue("AccentPalette") as byte[];
+                    if (b == null || b.Length < 28) return null;
+                    var cols = new Color[7];
+                    for (int i = 0; i < 7; i++) cols[i] = Color.FromArgb(b[i * 4], b[i * 4 + 1], b[i * 4 + 2]);
+                    return cols;
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        // Windows 11: Akzentflächen im dunklen Modus "Hell 2", im hellen Modus "Dunkel 1"
+        static Color AccentShade(bool dark)
+        {
+            if (accentPalette != null) return dark ? accentPalette[1] : accentPalette[4];
+            return dark ? Mix(accent, Color.White, 0.45f) : accent;
+        }
+
+        static Color C(int r, int g, int b) { return Color.FromArgb(r, g, b); }
+
+        public static Color Window { get { return Dark ? C(32, 32, 32) : C(243, 243, 243); } }
+        public static Color Surface { get { return Dark ? C(45, 45, 45) : C(251, 251, 251); } }
+        public static Color SurfaceHover { get { return Dark ? C(53, 53, 53) : C(246, 246, 246); } }
+        public static Color SurfacePressed { get { return Dark ? C(40, 40, 40) : C(240, 240, 240); } }
+        public static Color Border { get { return Dark ? C(62, 62, 62) : C(222, 222, 222); } }
+        public static Color Fore { get { return Dark ? C(242, 242, 242) : C(27, 27, 27); } }
+        public static Color ForeDim { get { return Dark ? C(170, 170, 170) : C(100, 100, 100); } }
+        public static Color Disabled { get { return Dark ? C(100, 100, 100) : C(170, 170, 170); } }
+        public static Color Accent { get { return AccentShade(Dark); } }
+        public static Color AccentHover { get { return Dark ? Mix(Accent, Color.Black, 0.10f) : Mix(Accent, Color.White, 0.10f); } }
+        public static Color AccentPressed { get { return Dark ? Mix(Accent, Color.Black, 0.20f) : Mix(Accent, Color.White, 0.20f); } }
+        public static Color OnAccent { get { return Dark ? C(0, 0, 0) : C(255, 255, 255); } }
+        // Statuskarten: Akzentfarbe wie in den Windows-Einstellungen gewählt, Hinweise orange (wie AV Tray Controller)
+        public static Color AccentBase { get { return accent; } }
+        public static Color AccentFor(bool dark) { return AccentShade(dark); }
+        public static Color BorderStrong { get { return Dark ? C(150, 150, 150) : C(135, 135, 135); } }
+        // Farbe der App (Einstellung „Farbe“): Windows-Akzentfarbe oder eigene Farbe – für Meldungen, Auswahl, farbiges Symbol
+        public static Color AppColor
+        {
+            get
+            {
+                Color c = ColorSwatches.Parse(Settings.Color);
+                return c == Color.Empty ? accent : c;
+            }
+        }
+        // für Flächen in der Oberfläche (Kachel unter der Maus): Akzent in der Windows-Abstufung, eigene Farbe unverändert
+        // dieselbe Farbe wie AppColor – überall exakt gleich (vorher hellere Windows-Abstufung für die Auswahl: wirkte wie zwei Farben)
+        public static Color AppColorUi { get { return AppColor; } }
+        public static readonly Color Orange = Color.FromArgb(230, 140, 20);
+        public static readonly Color Green = Color.FromArgb(46, 160, 67);
+
+        public static Color Mix(Color a, Color b, float t)
+        {
+            return Color.FromArgb((int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+        }
+
+        // Windows-Akzentfarbe (gespeichert als 0xAABBGGRR)
+        static Color ReadAccent()
+        {
+            try
+            {
+                using (var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM"))
+                {
+                    object v = k == null ? null : k.GetValue("AccentColor");
+                    if (v is int)
+                    {
+                        int x = (int)v;
+                        return Color.FromArgb(x & 0xFF, (x >> 8) & 0xFF, (x >> 16) & 0xFF);
+                    }
+                }
+            }
+            catch (Exception) { }
+            return C(0, 103, 192);
+        }
+
+        public static void SetDarkTitleBar(IntPtr hwnd, bool dark)
+        {
+            try
+            {
+                int v = dark ? 1 : 0;
+                DwmSetWindowAttribute(hwnd, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, ref v, sizeof(int));
+            }
+            catch (Exception) { }
+        }
+
+        public static GraphicsPath Round(RectangleF r, float radius)
+        {
+            var path = new GraphicsPath();
+            float d = Math.Min(radius * 2, Math.Min(r.Width, r.Height));
+            path.AddArc(r.Left, r.Top, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public static void PrepareBackground(Control c, Graphics g)
+        {
+            g.Clear(c.Parent != null ? c.Parent.BackColor : Window);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            // Koordinate n = Pixelkante: Rahmen auf x,5 werden scharfe 1-px-Linien
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+        }
+
+        // Symbolfarbe auf farbiger Fläche: weiß, bei hellen Farben dunkel
+        public static Color GlyphOn(Color c)
+        {
+            if (c == Orange) return Color.White;
+            Func<int, double> lin = v => { double x = v / 255.0; return x <= 0.04045 ? x / 12.92 : Math.Pow((x + 0.055) / 1.055, 2.4); };
+            double l = 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B);
+            return l > 0.30 ? Color.FromArgb(20, 20, 20) : Color.White;
+        }
+    }
+
+    // Menü im Windows-11-Stil (aus AV Tray Controller): Schalter rechts, Auswahl mit Akzentstrich, Überschriften
+    class ModernRenderer : ToolStripProfessionalRenderer
+    {
+        public static bool Dark;
+
+        public ModernRenderer() { RoundedEdges = false; }
+
+        static Color Back { get { return Dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249); } }
+        static Color Fore { get { return Dark ? Color.FromArgb(242, 242, 242) : Color.FromArgb(28, 28, 28); } }
+        static Color Disabled { get { return Dark ? Color.FromArgb(125, 125, 125) : Color.FromArgb(160, 160, 160); } }
+        static Color Hover { get { return Dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(232, 232, 232); } }
+        static Color Line { get { return Dark ? Color.FromArgb(68, 68, 68) : Color.FromArgb(222, 222, 222); } }
+
+        protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
+        {
+            using (var b = new SolidBrush(Back)) e.Graphics.FillRectangle(b, e.AffectedBounds);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            if (Theme.IsWin11) return;   // Windows 11 zeichnet Rahmen und Ecken selbst
+            var r = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+            using (var p = new Pen(Line)) e.Graphics.DrawRectangle(p, r);
+        }
+
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { /* kein grauer Rand */ }
+
+        public const string ChoiceTag = "choice";
+        public const string HeaderTag = "header";
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            var mi = e.Item as ToolStripMenuItem;
+            bool chosen = mi != null && ChoiceTag.Equals(mi.Tag) && mi.Checked;
+            bool hot = e.Item.Selected && e.Item.Enabled;
+            if (!chosen && !hot) return;
+            int u4 = Dpi.S(4);
+            var r = new Rectangle(u4, 1, e.Item.Width - 2 * u4, e.Item.Height - 2);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var path = RoundRect(r, u4))
+            using (var b = new SolidBrush(Hover))
+                e.Graphics.FillPath(b, path);
+            if (chosen)
+            {
+                float u = Dpi.F, h = Math.Min(16 * u, r.Height - 8 * u);
+                using (var path = Palette.Round(new RectangleF(r.X + 5 * u, r.Y + (r.Height - h) / 2, 3 * u, h), 1.5f * u))
+                using (var b = new SolidBrush(Palette.Accent))
+                    e.Graphics.FillPath(b, path);
+            }
+        }
+
+        // Menüeinträge mit Tag "switch" zeigen rechts einen Ein/Aus-Schalter (Zustand = Checked).
+        // Der Platz dafür wird über ShortcutKeyDisplayString reserviert.
+        public const string SwitchTag = "switch";
+        public const string SwitchSpace = "\u2003\u2003\u2003\u2003";
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            var full = new Rectangle(e.TextRectangle.X, 0, e.TextRectangle.Width, e.Item.Height);
+            var mi = e.Item as ToolStripMenuItem;
+            if (mi != null && SwitchTag.Equals(mi.Tag) && e.Text == mi.ShortcutKeyDisplayString)
+            {
+                rightGap = e.Item.Width - full.Right;
+                DrawSwitch(e.Graphics, full, mi.Checked, mi.Selected);
+                return;
+            }
+            var flags = (e.TextFormat & ~(TextFormatFlags.Bottom | TextFormatFlags.VerticalCenter))
+                        | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine;
+            if (HeaderTag.Equals(e.Item.Tag) || e.Item is NoteMenuItem)
+            {
+                var hi = e.Item as HeaderMenuItem;
+                var ni = e.Item as NoteMenuItem;
+                bool bold = hi != null && hi.Bold;
+                string note = hi != null ? hi.Note : ni != null ? ni.Note : null;
+                using (var f = new Font(e.TextFont, bold ? FontStyle.Bold : FontStyle.Regular))
+                {
+                    full.Offset(0, TextNudge(f));
+                    bool main = mi == null || e.Text == mi.Text;
+                    Color c = hi != null || e.Item.Enabled ? Fore : Disabled;
+                    if (main) { TextRenderer.DrawText(e.Graphics, e.Text, f, full, c, flags); return; }
+                    if (string.IsNullOrEmpty(note)) return;
+                    int top = full.Y + (full.Height - FontMetrics.Height(f)) / 2 + FontMetrics.Ascent(f) - FontMetrics.Ascent(e.TextFont);
+                    int right = full.Right - Dpi.S(2);
+                    var r2 = new Rectangle(full.X - Dpi.S(200), top, right - (full.X - Dpi.S(200)), FontMetrics.Height(e.TextFont));
+                    TextRenderer.DrawText(e.Graphics, note, e.TextFont, r2, Disabled,
+                        (flags & ~(TextFormatFlags.VerticalCenter | TextFormatFlags.Left)) | TextFormatFlags.Top | TextFormatFlags.Right | TextFormatFlags.NoPadding);
+                }
+                return;
+            }
+            full.Offset(0, TextNudge(e.TextFont));
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, full, e.Item.Enabled ? Fore : Disabled, flags);
+        }
+
+        // Versalien optisch mittig (Segoe UI hat mehr Unterlänge als Platz über den Versalien)
+        static int TextNudge(Font f)
+        {
+            var ff = f.FontFamily;
+            float em = ff.GetEmHeight(f.Style);
+            float asc = ff.GetCellAscent(f.Style), desc = ff.GetCellDescent(f.Style);
+            float px = f.SizeInPoints / 72f * 96f * Dpi.F;
+            float capHalf = 0.35f * em;
+            return (int)Math.Round(((asc - desc) / 2f - capHalf) * px / em);
+        }
+
+        static void DrawSwitch(Graphics g, Rectangle area, bool on, bool hover)
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float u = Dpi.F;
+            var r = new RectangleF(area.Right - 38 * u, area.Top + (area.Height - 18 * u) / 2f, 36 * u, 18 * u);
+            float knob = (hover ? 12 : 10) * u;
+            using (var path = Palette.Round(r, 9 * u))
+            {
+                if (on)
+                {
+                    using (var b = new SolidBrush(Palette.Accent)) g.FillPath(b, path);
+                    using (var b = new SolidBrush(Palette.OnAccent))
+                        g.FillEllipse(b, r.Right - 4 * u - knob, r.Top + (r.Height - knob) / 2, knob, knob);
+                }
+                else
+                {
+                    using (var pen = new Pen(Palette.ForeDim, 1.2f * u)) g.DrawPath(pen, path);
+                    using (var b = new SolidBrush(Palette.ForeDim))
+                        g.FillEllipse(b, r.Left + 4 * u, r.Top + (r.Height - knob) / 2, knob, knob);
+                }
+            }
+        }
+
+        protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
+        {
+            int y = e.Item.Height / 2;
+            using (var p = new Pen(Line)) e.Graphics.DrawLine(p, Dpi.S(12), y, e.Item.Width - Dpi.S(12), y);
+        }
+
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            if (SwitchTag.Equals(e.Item.Tag) || ChoiceTag.Equals(e.Item.Tag)) return;   // Schalter bzw. Akzentstrich statt Häkchen
+            var r = e.ImageRectangle;
+            float cx = r.Left + r.Width / 2f, cy = r.Top + r.Height / 2f, u = Dpi.F;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var p = new Pen(Fore, 1.7f * u))
+                e.Graphics.DrawLines(p, new[]
+                {
+                    new PointF(cx - 4.5f * u, cy), new PointF(cx - 1.5f * u, cy + 3 * u), new PointF(cx + 4.5f * u, cy - 3.5f * u)
+                });
+        }
+
+        int rightGap = -1;
+
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
+        {
+            float u = Dpi.F, cy = e.Item.Height / 2f;
+            float cx = rightGap >= 0 ? e.Item.Width - rightGap - 2 * u - 2 * u : e.Item.Width - 20 * u;
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var p = new Pen(e.Item.Enabled ? Fore : Disabled, 1.3f * u))
+                e.Graphics.DrawLines(p, new[] { new PointF(cx - 2 * u, cy - 4 * u), new PointF(cx + 2 * u, cy), new PointF(cx - 2 * u, cy + 4 * u) });
+        }
+
+        static GraphicsPath RoundRect(Rectangle r, int radius)
+        {
+            var path = new GraphicsPath();
+            int d = radius * 2;
+            path.AddArc(r.Left, r.Top, d, d, 180, 90);
+            path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+            path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+    }
+
+    static class FontMetrics
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct TEXTMETRIC
+        {
+            public int tmHeight, tmAscent, tmDescent, tmInternalLeading, tmExternalLeading, tmAveCharWidth, tmMaxCharWidth,
+                       tmWeight, tmOverhang, tmDigitizedAspectX, tmDigitizedAspectY;
+            public char tmFirstChar, tmLastChar, tmDefaultChar, tmBreakChar;
+            public byte tmItalic, tmUnderlined, tmStruckOut, tmPitchAndFamily, tmCharSet;
+        }
+
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool GetTextMetrics(IntPtr hdc, out TEXTMETRIC tm);
+
+        static readonly Dictionary<string, int[]> cache = new Dictionary<string, int[]>();
+
+        public static int Ascent(Font f) { return Get(f)[0]; }
+        public static int Height(Font f) { return Get(f)[1]; }
+
+        static int[] Get(Font f)
+        {
+            string key = f.Name + "|" + f.SizeInPoints + "|" + (int)f.Style;
+            int[] v;
+            if (cache.TryGetValue(key, out v)) return v;
+            float px = f.SizeInPoints / 72f * 96f * Dpi.F, em = f.FontFamily.GetEmHeight(f.Style);
+            v = new[] { (int)Math.Round(f.FontFamily.GetCellAscent(f.Style) * px / em), (int)Math.Ceiling(f.FontFamily.GetLineSpacing(f.Style) * px / em) };
+            try
+            {
+                using (var g = Graphics.FromHwnd(IntPtr.Zero))
+                {
+                    IntPtr hdc = g.GetHdc(), hfont = f.ToHfont();
+                    try
+                    {
+                        IntPtr old = Native.SelectObject(hdc, hfont);
+                        TEXTMETRIC tm;
+                        if (GetTextMetrics(hdc, out tm)) v = new[] { tm.tmAscent, tm.tmHeight };
+                        Native.SelectObject(hdc, old);
+                    }
+                    finally { Native.DeleteObject(hfont); g.ReleaseHdc(hdc); }
+                }
+            }
+            catch (Exception) { }
+            cache[key] = v;
+            return v;
+        }
+    }
+
+    // Menü-Überschrift (fett, nicht anklickbar)
+    class HeaderMenuItem : ToolStripMenuItem
+    {
+        public string Note;
+        public bool Bold = true;
+
+        public HeaderMenuItem(string text, string note) : base(text)
+        {
+            Note = note;
+            Enabled = false;
+            Tag = ModernRenderer.HeaderTag;
+        }
+    }
+
+    // Anklickbarer Menüeintrag mit grauem Zusatz rechts (z. B. „beißt sich mit FancyZones“)
+    class NoteMenuItem : ToolStripMenuItem
+    {
+        public string Note;
+        public NoteMenuItem(string text, string note) : base(text) { Note = note; }
+    }
+
+    // Basisfenster: Segoe UI, dunkle/helle Titelleiste, folgt Moduswechseln live
+    class ModernForm : Form
+    {
+        public ModernForm()
+        {
+            Font = new Font("Segoe UI", 9.75f);
+            AutoScaleMode = AutoScaleMode.None;   // Skalierung übernimmt OnLoad
+            ShowInTaskbar = false;
+            TopMost = true;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            SystemEvents.UserPreferenceChanged += OnPreferenceChanged;
+            FormClosed += (s, e) => SystemEvents.UserPreferenceChanged -= OnPreferenceChanged;
+            Icon = TitleIcon;
+        }
+
+        static Icon titleIcon;
+        static Icon TitleIcon
+        {
+            get
+            {
+                if (titleIcon == null)
+                    try
+                    {
+                        using (var bmp = IconArt.Logo(Dpi.S(16)))
+                            titleIcon = Icon.FromHandle(IconArt.CreateAlphaIcon(bmp));
+                    }
+                    catch (Exception) { }
+                return titleIcon;
+            }
+        }
+
+        void OnPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            if (e.Category != UserPreferenceCategory.General) return;
+            if (InvokeRequired) { BeginInvoke((Action)(() => { Palette.Refresh(); ApplyTheme(); })); return; }
+            Palette.Refresh();
+            ApplyTheme();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Palette.Refresh();
+            ApplyTheme();
+        }
+
+        bool scaled;
+
+        protected override void OnLoad(EventArgs e)
+        {
+            if (!scaled && Math.Abs(Dpi.F - 1f) > 0.01f) Scale(new SizeF(Dpi.F, Dpi.F));
+            scaled = true;
+            if (StartPosition != FormStartPosition.Manual) CenterToScreen();
+            base.OnLoad(e);
+        }
+
+        public void ApplyTheme()
+        {
+            Palette.SetDarkTitleBar(Handle, Palette.Dark);
+            BackColor = Palette.Window;
+            ApplyTo(Controls);
+            Invalidate(true);
+        }
+
+        static void ApplyTo(Control.ControlCollection controls)
+        {
+            foreach (Control c in controls)
+            {
+                if (c is Label)
+                {
+                    ((Label)c).UseMnemonic = false;
+                    c.ForeColor = "dim".Equals(c.Tag) ? Palette.ForeDim : "warn".Equals(c.Tag) ? Palette.Orange : Palette.Fore;
+                    c.BackColor = Palette.Window;
+                }
+                else if (c is TextBox) { c.ForeColor = Palette.Fore; c.BackColor = Palette.Surface; }
+                if (c.HasChildren) ApplyTo(c.Controls);
+                c.Invalidate();
+            }
+        }
+    }
+
+    // Basis für selbst gezeichnete Bedienelemente
+    class ModernControl : Control
+    {
+        protected bool hover;
+
+        public ModernControl()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            TabStop = true;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnGotFocus(EventArgs e) { Invalidate(); base.OnGotFocus(e); }
+        protected override void OnLostFocus(EventArgs e) { Invalidate(); base.OnLostFocus(e); }
+        protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+        // Popup wurde durch einen Klick auf dieses Element geschlossen: der folgende Klick darf es nicht gleich wieder öffnen
+        int closedByClickAt;
+
+        protected void NotePopupClosed(ToolStripDropDownClosedEventArgs e, Rectangle area)
+        {
+            closedByClickAt = e.CloseReason == ToolStripDropDownCloseReason.AppClicked && area.Contains(PointToClient(Cursor.Position))
+                ? Environment.TickCount | 1 : 0;
+        }
+
+        protected bool PopupJustClosedByClick()
+        {
+            bool r = closedByClickAt != 0 && unchecked(Environment.TickCount - closedByClickAt) < 400;
+            closedByClickAt = 0;
+            return r;
+        }
+    }
+
+    class ModernButton : ModernControl, IButtonControl
+    {
+        bool pressed;
+        public bool Primary { get; set; }
+        public DialogResult DialogResult { get; set; }
+
+        public ModernButton() { Size = new Size(98, 32); }
+
+        public void NotifyDefault(bool value) { }
+        public void PerformClick() { if (Enabled) OnClick(EventArgs.Empty); }
+
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            var f = FindForm();
+            if (f != null && DialogResult != DialogResult.None) f.DialogResult = DialogResult;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { pressed = true; Focus(); Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { pressed = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnKeyUp(KeyEventArgs e) { if (e.KeyCode == Keys.Space) PerformClick(); base.OnKeyUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            Color fill, border, text;
+            if (!Enabled) { fill = Palette.Surface; border = Palette.Border; text = Palette.Disabled; }
+            else if (Primary)
+            {
+                fill = pressed ? Palette.AccentPressed : hover ? Palette.AccentHover : Palette.Accent;
+                border = fill;
+                text = Palette.OnAccent;
+            }
+            else
+            {
+                fill = pressed ? Palette.SurfacePressed : hover ? Palette.SurfaceHover : Palette.Surface;
+                border = Palette.Border;
+                text = Palette.Fore;
+            }
+            using (var p = Palette.Round(r, Dpi.S(5f)))
+            {
+                using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                using (var pen = new Pen(border)) g.DrawPath(pen, p);
+            }
+            if (Focused && ShowFocusCues)
+                using (var p = Palette.Round(new RectangleF(Dpi.S(2.5f), Dpi.S(2.5f), Width - Dpi.S(5f), Height - Dpi.S(5f)), Dpi.S(3f)))
+                using (var pen = new Pen(Color.FromArgb(150, text), 1f)) g.DrawPath(pen, p);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, text,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // Auswahlfeld, dessen Liste als modernes Menü aufklappt (aus AV Tray Controller)
+    class ModernDropDown : ModernControl
+    {
+        readonly List<string> items = new List<string>();
+        int selected = -1;
+        public event EventHandler SelectedIndexChanged;
+        public event EventHandler Reselected;   // derselbe Eintrag wurde erneut gewählt
+        public bool DroppedDown { get; private set; }
+
+        public ModernDropDown() { Size = new Size(328, 32); }
+
+        public int SelectedIndex
+        {
+            get { return selected; }
+            set
+            {
+                if (value == selected || value < -1 || value >= items.Count) return;
+                selected = value;
+                Invalidate();
+                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+            }
+        }
+
+        // Einträge setzen, ohne SelectedIndexChanged auszulösen
+        public void SetItems(IEnumerable<string> list, int index)
+        {
+            items.Clear();
+            items.AddRange(list);
+            selected = index;
+            Invalidate();
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left) { Focus(); if (!PopupJustClosedByClick()) ShowList(); }
+            base.OnMouseDown(e);
+        }
+
+        protected override bool IsInputKey(Keys keyData) { return keyData == Keys.Up || keyData == Keys.Down || base.IsInputKey(keyData); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Down && e.Alt || e.KeyCode == Keys.F4 || e.KeyCode == Keys.Space) ShowList();
+            else if (e.KeyCode == Keys.Down && selected < items.Count - 1) SelectedIndex = selected + 1;
+            else if (e.KeyCode == Keys.Up && selected > 0) SelectedIndex = selected - 1;
+            base.OnKeyDown(e);
+        }
+
+        void ShowList()
+        {
+            if (!Enabled || items.Count == 0 || DroppedDown) return;
+            var list = new ChoiceList(items, selected, Width);
+            var host = new ToolStripControlHost(list) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = list.Size };
+            var popup = new ToolStripDropDown { Padding = Padding.Empty, DropShadowEnabled = true };
+            popup.Items.Add(host);
+            popup.HandleCreated += (s, e) => Theme.RoundCorners(popup.Handle);
+            list.Chosen += i =>
+            {
+                popup.Close();
+                if (i == selected) { if (Reselected != null) Reselected(this, EventArgs.Empty); }
+                else SelectedIndex = i;
+            };
+            popup.Closed += (s, e) =>
+            {
+                NotePopupClosed(e, ClientRectangle);
+                DroppedDown = false;
+                Invalidate();
+                BeginInvoke((Action)(() => popup.Dispose()));
+            };
+            DroppedDown = true;
+            Invalidate();
+            popup.Show(this, new Point(0, Height + Dpi.S(2)));
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            Color fill = !Enabled ? Palette.Surface : DroppedDown ? Palette.SurfacePressed : hover ? Palette.SurfaceHover : Palette.Surface;
+            using (var p = Palette.Round(r, Dpi.S(5f)))
+            {
+                using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                using (var pen = new Pen(Focused || DroppedDown ? Palette.Accent : Palette.Border)) g.DrawPath(pen, p);
+            }
+            string text = selected >= 0 && selected < items.Count ? items[selected] : "";
+            TextRenderer.DrawText(g, text, Font, new Rectangle(Dpi.S(11), 0, Width - Dpi.S(44), Height), Enabled ? Palette.Fore : Palette.Disabled,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            float u = Dpi.F, cx = Width - 18 * u, cy = Height / 2f;
+            using (var pen = new Pen(Enabled ? Palette.ForeDim : Palette.Disabled, 1.4f * u))
+                g.DrawLines(pen, new[] { new PointF(cx - 4.5f * u, cy - 2 * u), new PointF(cx, cy + 2.5f * u), new PointF(cx + 4.5f * u, cy - 2 * u) });
+        }
+    }
+
+    // Selbst gezeichnete Auswahlliste für das Popup eines ModernDropDown
+    class ChoiceList : Control
+    {
+        readonly List<string> items;
+        int selected, hot = -1, offset;
+        readonly int itemH, pad, visible;
+        public event Action<int> Chosen;
+
+        public ChoiceList(List<string> items, int selected, int width)
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            this.items = new List<string>(items);
+            this.selected = selected;
+            itemH = Dpi.S(34);
+            pad = Dpi.S(4);
+            visible = Math.Min(items.Count, 10);
+            Font = Theme.MenuFont;
+            Size = new Size(width, visible * itemH + 2 * pad);
+            if (selected >= visible) offset = Math.Min(selected - visible + 1, items.Count - visible);
+        }
+
+        int IndexAt(int y) { int i = (y - pad) / itemH + offset; return y >= pad && i >= 0 && i < items.Count ? i : -1; }
+
+        protected override void OnMouseMove(MouseEventArgs e) { int i = IndexAt(e.Y); if (i != hot) { hot = i; Invalidate(); } base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e) { int i = IndexAt(e.Y); if (i >= 0 && Chosen != null) Chosen(i); base.OnMouseClick(e); }
+
+        protected override void OnMouseWheel(MouseEventArgs e)
+        {
+            offset = Math.Max(0, Math.Min(items.Count - visible, offset - Math.Sign(e.Delta)));
+            Invalidate();
+            base.OnMouseWheel(e);
+        }
+
+        protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || k == Keys.Enter || base.IsInputKey(k); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            int cur = hot >= 0 ? hot : selected;
+            if (e.KeyCode == Keys.Down) hot = Math.Min(items.Count - 1, cur + 1);
+            else if (e.KeyCode == Keys.Up) hot = Math.Max(0, cur - 1);
+            else if (e.KeyCode == Keys.Enter && cur >= 0 && Chosen != null) { Chosen(cur); return; }
+            if (hot >= 0)
+            {
+                if (hot < offset) offset = hot;
+                if (hot >= offset + visible) offset = hot - visible + 1;
+            }
+            Invalidate();
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color back = Palette.Dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249);
+            Color hoverC = Palette.Dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(232, 232, 232);
+            g.Clear(back);
+            float u = Dpi.F;
+            for (int v = 0; v < visible; v++)
+            {
+                int i = v + offset;
+                var r = new Rectangle(pad, pad + v * itemH, Width - 2 * pad, itemH);
+                if (i == selected || i == hot)
+                    using (var path = Palette.Round(new RectangleF(r.X, r.Y + u, r.Width, r.Height - 2 * u), 4 * u))
+                    using (var b = new SolidBrush(hoverC)) g.FillPath(b, path);
+                if (i == selected)
+                {
+                    float h = 16 * u;
+                    using (var path = Palette.Round(new RectangleF(r.X + 5 * u, r.Y + (r.Height - h) / 2, 3 * u, h), 1.5f * u))
+                    using (var b = new SolidBrush(Palette.Accent)) g.FillPath(b, path);
+                }
+                TextRenderer.DrawText(g, items[i], Font, new Rectangle(Dpi.S(16), r.Y, Width - Dpi.S(28), r.Height),
+                    Palette.Fore, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+    }
+
+    class ToggleSwitch : ModernControl
+    {
+        bool isOn;
+        public event EventHandler CheckedChanged;
+
+        public ToggleSwitch() { Size = new Size(328, 24); Cursor = Cursors.Hand; }
+
+        public bool Checked
+        {
+            get { return isOn; }
+            set
+            {
+                if (value == isOn) return;
+                isOn = value;
+                Invalidate();
+                if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnClick(EventArgs e) { Focus(); Checked = !Checked; base.OnClick(e); }
+        protected override void OnKeyUp(KeyEventArgs e) { if (e.KeyCode == Keys.Space) Checked = !Checked; base.OnKeyUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            float u = Dpi.F;
+            var r = new RectangleF(0.5f, (Height - 20 * u) / 2f + 0.5f, 40 * u, 19 * u);
+            float knob = (hover && Enabled ? 14 : 12) * u;
+            using (var p = Palette.Round(r, 9.5f * u))
+            {
+                if (!Enabled)
+                {
+                    using (var pen = new Pen(Palette.Disabled)) g.DrawPath(pen, p);
+                    using (var b = new SolidBrush(Palette.Disabled))
+                        g.FillEllipse(b, isOn ? r.Right - 5 * u - knob : r.Left + 5 * u, r.Top + (r.Height - knob) / 2, knob, knob);
+                }
+                else if (isOn)
+                {
+                    using (var b = new SolidBrush(hover ? Palette.AccentHover : Palette.Accent)) g.FillPath(b, p);
+                    using (var b = new SolidBrush(Palette.OnAccent))
+                        g.FillEllipse(b, r.Right - 5 * u - knob, r.Top + (r.Height - knob) / 2, knob, knob);
+                }
+                else
+                {
+                    using (var b = new SolidBrush(hover ? Palette.SurfaceHover : Palette.Surface)) g.FillPath(b, p);
+                    using (var pen = new Pen(Palette.ForeDim)) g.DrawPath(pen, p);
+                    using (var b = new SolidBrush(Palette.ForeDim))
+                        g.FillEllipse(b, r.Left + 5 * u, r.Top + (r.Height - knob) / 2, knob, knob);
+                }
+            }
+            if (Focused && ShowFocusCues)
+                using (var p = Palette.Round(new RectangleF(r.X - 2 * u, r.Y - 2 * u, r.Width + 4 * u, r.Height + 4 * u), 11.5f * u))
+                using (var pen = new Pen(Palette.Fore)) g.DrawPath(pen, p);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(Dpi.S(54), 0, Width - Dpi.S(54), Height), Enabled ? Palette.Fore : Palette.Disabled,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    class ModernRadio : ModernControl
+    {
+        bool isChecked;
+        public event EventHandler CheckedChanged;
+
+        public ModernRadio() { Size = new Size(328, 32); Cursor = Cursors.Hand; }
+
+        public bool Checked
+        {
+            get { return isChecked; }
+            set
+            {
+                if (value == isChecked) return;
+                isChecked = value;
+                Invalidate();
+                if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnClick(EventArgs e) { Focus(); Checked = true; base.OnClick(e); }
+        protected override void OnKeyUp(KeyEventArgs e) { if (e.KeyCode == Keys.Space) Checked = true; base.OnKeyUp(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            float u = Dpi.F, d = 20 * u;
+            var r = new RectangleF(0.5f, (Height - d) / 2f, d - 1, d - 1);
+            if (isChecked)
+            {
+                using (var b = new SolidBrush(hover ? Palette.AccentHover : Palette.Accent)) g.FillEllipse(b, r);
+                float dot = (hover ? 10 : 8) * u;
+                using (var b = new SolidBrush(Palette.OnAccent))
+                    g.FillEllipse(b, r.X + (r.Width - dot) / 2f, r.Y + (r.Height - dot) / 2f, dot, dot);
+            }
+            else
+            {
+                using (var b = new SolidBrush(hover ? Palette.SurfaceHover : Palette.Surface)) g.FillEllipse(b, r);
+                using (var pen = new Pen(Palette.ForeDim)) g.DrawEllipse(pen, r);
+            }
+            if (Focused && ShowFocusCues)
+                using (var pen = new Pen(Palette.Fore)) g.DrawEllipse(pen, r.X - 2 * u, r.Y - 2 * u, r.Width + 4 * u, r.Height + 4 * u);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(Dpi.S(30), 0, Width - Dpi.S(30), Height), Enabled ? Palette.Fore : Palette.Disabled,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    class SeparatorLine : Control
+    {
+        public SeparatorLine()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+            TabStop = false;
+            Height = 1;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent != null ? Parent.BackColor : Palette.Window);
+            using (var b = new SolidBrush(Palette.Border)) e.Graphics.FillRectangle(b, 0, 0, Width, 1);
+        }
+    }
+
+    // Farbauswahl (aus AV Tray Controller): „Windows-Akzentfarbe“ und „Eigene Farbe“ (öffnet das Farbraster)
+    class ColorSwatches : ModernControl
+    {
+        const int AccentRow = 0, CustomRow = 1;
+        string chosen = Settings.ColorAccent, custom;
+        int hot = -1, focusRow;
+        public event EventHandler ValueChanged;
+
+        public ColorSwatches() { Size = new Size(256, 68); Cursor = Cursors.Hand; }
+
+        public string Value
+        {
+            get { return chosen; }
+            set
+            {
+                chosen = Parse(value) != Color.Empty ? value : Settings.ColorAccent;
+                if (chosen != Settings.ColorAccent) custom = chosen;
+                focusRow = SelectedRow;
+                Invalidate();
+            }
+        }
+
+        public string Custom { get { return custom; } set { custom = Parse(value) != Color.Empty ? value : null; Invalidate(); } }
+
+        int SelectedRow { get { return chosen == Settings.ColorAccent ? AccentRow : CustomRow; } }
+
+        public static Color Parse(string v)
+        {
+            if (v == null || v.Length != 7 || v[0] != '#') return Color.Empty;
+            try { return ColorTranslator.FromHtml(v); } catch (Exception) { return Color.Empty; }
+        }
+
+        public static string Hex(Color c) { return "#" + c.R.ToString("X2") + c.G.ToString("X2") + c.B.ToString("X2"); }
+
+        int Gap { get { return Dpi.S(4); } }
+        int RowH { get { return (Height - Gap) / 2; } }
+        int Tile { get { return Dpi.S(28); } }
+
+        Rectangle RowRect(int i) { return new Rectangle(0, i * (RowH + Gap), Width, RowH); }
+        Rectangle TileRect(int i) { var r = RowRect(i); return new Rectangle(0, r.Y + (r.Height - Tile) / 2, Tile, Tile); }
+        int RowAt(Point p) { for (int i = 0; i < 2; i++) if (RowRect(i).Contains(p)) return i; return -1; }
+
+        void SetValue(string v)
+        {
+            chosen = v;
+            Invalidate();
+            if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+        }
+
+        void Choose(int row)
+        {
+            if (!Enabled || row < 0) return;
+            focusRow = row;
+            if (row == AccentRow) { if (chosen != Settings.ColorAccent) SetValue(Settings.ColorAccent); }
+            else ShowPicker();
+        }
+
+        void ShowPicker()
+        {
+            var grid = new ColorGrid(Parse(custom));
+            var host = new ToolStripControlHost(grid) { Margin = Padding.Empty, Padding = Padding.Empty, AutoSize = false, Size = grid.Size };
+            var popup = new ToolStripDropDown { Padding = Padding.Empty, DropShadowEnabled = true };
+            popup.Items.Add(host);
+            popup.HandleCreated += (s, e) => Theme.RoundCorners(popup.Handle);
+            grid.Chosen += c => { popup.Close(); custom = Hex(c); SetValue(custom); };
+            grid.More += () =>
+            {
+                popup.Close();
+                Color start = Parse(custom) != Color.Empty ? Parse(custom) : Palette.AppColor;
+                using (var dlg = new ColorDialog { FullOpen = true, AnyColor = true, Color = start })
+                    if (dlg.ShowDialog(FindForm()) == DialogResult.OK) { custom = Hex(dlg.Color); SetValue(custom); }
+            };
+            popup.Closed += (s, e) => { NotePopupClosed(e, RowRect(CustomRow)); BeginInvoke((Action)(() => popup.Dispose())); };
+            popup.Show(this, new Point(0, RowRect(CustomRow).Bottom + Dpi.S(4)));
+            grid.Focus();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { int i = RowAt(e.Location); if (i != hot) { hot = i; Invalidate(); } base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = -1; base.OnMouseLeave(e); }
+
+        bool skipClick;
+        protected override void OnMouseDown(MouseEventArgs e) { skipClick = PopupJustClosedByClick(); base.OnMouseDown(e); }
+        protected override void OnMouseClick(MouseEventArgs e) { if (e.Button == MouseButtons.Left && !skipClick) { Focus(); Choose(RowAt(e.Location)); } base.OnMouseClick(e); }
+
+        protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || base.IsInputKey(k); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.Up && focusRow > 0) { focusRow = 0; Invalidate(); }
+            else if (e.KeyCode == Keys.Down && focusRow < 1) { focusRow = 1; Invalidate(); }
+            else if (e.KeyCode == Keys.Space || e.KeyCode == Keys.Enter) { Choose(focusRow); e.Handled = true; }
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnGotFocus(EventArgs e) { focusRow = SelectedRow; base.OnGotFocus(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            float u = Dpi.F;
+            int inset = Dpi.S(4), sel = SelectedRow;
+            for (int i = 0; i < 2; i++)
+            {
+                var r = TileRect(i);
+                var inner = new Rectangle(r.X + inset, r.Y + inset, r.Width - 2 * inset, r.Height - 2 * inset);
+                Color c = i == AccentRow ? Palette.AccentBase : Parse(custom);
+                if (i == sel || (i == hot && Enabled))
+                {
+                    float w = i == sel ? 2 * u : 1;
+                    using (var p = Palette.Round(new RectangleF(r.X + w / 2, r.Y + w / 2, r.Width - w, r.Height - w), 6 * u))
+                    using (var pen = new Pen(!Enabled ? Palette.Disabled : i == sel ? Palette.Fore : Palette.BorderStrong, w)) g.DrawPath(pen, p);
+                }
+                else if (Focused && ShowFocusCues && i == focusRow)
+                    using (var p = Palette.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), 6 * u))
+                    using (var pen = new Pen(Palette.ForeDim) { DashStyle = DashStyle.Dot }) g.DrawPath(pen, p);
+                var edge = new RectangleF(inner.X + 0.5f, inner.Y + 0.5f, inner.Width - 1, inner.Height - 1);
+                if (c == Color.Empty)
+                {
+                    using (var p = Palette.Round(inner, 4 * u)) using (var b = new SolidBrush(Palette.Surface)) g.FillPath(b, p);
+                    using (var p = Palette.Round(edge, 4 * u)) using (var pen = new Pen(Palette.Border)) g.DrawPath(pen, p);
+                    float cx = inner.X + inner.Width / 2f, cy = inner.Y + inner.Height / 2f, l = 5 * u;
+                    using (var pen = new Pen(Enabled ? Palette.ForeDim : Palette.Disabled, 1.4f * u))
+                    {
+                        g.DrawLine(pen, cx - l, cy, cx + l, cy);
+                        g.DrawLine(pen, cx, cy - l, cx, cy + l);
+                    }
+                }
+                else
+                {
+                    if (!Enabled) c = Palette.Mix(c, Palette.Window, 0.65f);
+                    using (var p = Palette.Round(inner, 4 * u)) using (var b = new SolidBrush(c)) g.FillPath(b, p);
+                    using (var p = Palette.Round(edge, 4 * u))
+                    using (var pen = new Pen(Color.FromArgb(Palette.Dark ? 40 : 30, Palette.Dark ? Color.White : Color.Black))) g.DrawPath(pen, p);
+                }
+                // Windows-Akzentfarbe: kleines 2×2-Raster als Zeichen „folgt Windows“
+                if (i == AccentRow)
+                {
+                    bool light = c.R * 0.299 + c.G * 0.587 + c.B * 0.114 > 150;
+                    Color mark = Color.FromArgb(Enabled ? 220 : 120, light ? Color.Black : Color.White);
+                    int q = Math.Max(2, Dpi.S(3)), gp = Math.Max(1, Dpi.S(1));
+                    int mx = inner.X + (inner.Width - 2 * q - gp) / 2, my = inner.Y + (inner.Height - 2 * q - gp) / 2;
+                    var old = g.SmoothingMode;
+                    g.SmoothingMode = SmoothingMode.None;
+                    g.PixelOffsetMode = PixelOffsetMode.None;
+                    using (var b = new SolidBrush(mark))
+                        for (int k = 0; k < 4; k++) g.FillRectangle(b, mx + (k % 2) * (q + gp), my + (k / 2) * (q + gp), q, q);
+                    g.SmoothingMode = old;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                }
+                var row = RowRect(i);
+                int tx = Tile + Dpi.S(10);
+                TextRenderer.DrawText(g, i == AccentRow ? L.T("settings.color.accent") : L.T("settings.color.custom"), Font,
+                    new Rectangle(tx, row.Y, Width - tx, row.Height), Enabled ? Palette.Fore : Palette.Disabled,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+    }
+
+    // Farbraster im Popup des eigenen Farbfelds; unten „Weitere Farben …“ (Windows-Farbdialog)
+    class ColorGrid : Control
+    {
+        const int Cols = 13, Rows = 6;
+        static readonly float[] Hues = { 0, 20, 40, 55, 90, 140, 170, 195, 215, 245, 280, 320 };
+        static readonly float[] Light = { 0.82f, 0.70f, 0.58f, 0.47f, 0.37f, 0.27f };
+        readonly Color[] colors = new Color[Cols * Rows];
+        readonly Color current;
+        int hot = -1, focusIndex = -1;
+        readonly int tile, gap, pad, moreH;
+        public event Action<Color> Chosen;
+        public event Action More;
+
+        public ColorGrid(Color current)
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer |
+                     ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            this.current = current;
+            Font = Theme.MenuFont;
+            Cursor = Cursors.Hand;
+            tile = Dpi.S(22); gap = Dpi.S(4); pad = Dpi.S(8); moreH = Dpi.S(34);
+            for (int r = 0; r < Rows; r++)
+                for (int c = 0; c < Cols; c++)
+                    colors[r * Cols + c] = c == Cols - 1 ? ColorMath.FromHsl(0, 0, 0.85f - r * 0.14f) : ColorMath.FromHsl(Hues[c], 0.75f, Light[r]);
+            for (int i = 0; i < colors.Length; i++) if (colors[i].ToArgb() == current.ToArgb()) focusIndex = i;
+            Size = new Size(2 * pad + Cols * tile + (Cols - 1) * gap, 2 * pad + Rows * tile + (Rows - 1) * gap + Dpi.S(4) + moreH);
+        }
+
+        Rectangle TileRect(int i) { return new Rectangle(pad + (i % Cols) * (tile + gap), pad + (i / Cols) * (tile + gap), tile, tile); }
+        Rectangle MoreRect { get { return new Rectangle(Dpi.S(4), Height - moreH - Dpi.S(4), Width - Dpi.S(8), moreH); } }
+
+        int IndexAt(Point p)
+        {
+            for (int i = 0; i < colors.Length; i++) if (TileRect(i).Contains(p)) return i;
+            return MoreRect.Contains(p) ? colors.Length : -1;
+        }
+
+        void Choose(int i)
+        {
+            if (i >= 0 && i < colors.Length) { if (Chosen != null) Chosen(colors[i]); }
+            else if (i == colors.Length && More != null) More();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { int i = IndexAt(e.Location); if (i != hot) { hot = i; Invalidate(); } base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { hot = -1; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e) { if (e.Button == MouseButtons.Left) Choose(IndexAt(e.Location)); base.OnMouseClick(e); }
+
+        protected override bool IsInputKey(Keys k)
+        {
+            return k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || k == Keys.Enter || base.IsInputKey(k);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            int n = colors.Length, f = focusIndex < 0 ? 0 : focusIndex;
+            if (e.KeyCode == Keys.Left && f < n) f = Math.Max(0, f - 1);
+            else if (e.KeyCode == Keys.Right && f < n) f = Math.Min(n - 1, f + 1);
+            else if (e.KeyCode == Keys.Up) f = f == n ? n - Cols : Math.Max(f % Cols, f - Cols);
+            else if (e.KeyCode == Keys.Down) f = f + Cols < n ? f + Cols : n;
+            else if (e.KeyCode == Keys.Enter || e.KeyCode == Keys.Space) { Choose(f); return; }
+            focusIndex = f;
+            Invalidate();
+            base.OnKeyDown(e);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.PixelOffsetMode = PixelOffsetMode.Half;
+            Color back = Palette.Dark ? Color.FromArgb(44, 44, 44) : Color.FromArgb(249, 249, 249);
+            Color hoverC = Palette.Dark ? Color.FromArgb(62, 62, 62) : Color.FromArgb(232, 232, 232);
+            g.Clear(back);
+            float u = Dpi.F;
+            for (int i = 0; i < colors.Length; i++)
+            {
+                var r = TileRect(i);
+                bool sel = colors[i].ToArgb() == current.ToArgb();
+                using (var p = Palette.Round(r, 3 * u))
+                using (var b = new SolidBrush(colors[i])) g.FillPath(b, p);
+                if (sel || i == hot || i == focusIndex)
+                {
+                    float w = sel ? 2 * u : 1;
+                    var rr = new RectangleF(r.X - 2 * u + w / 2, r.Y - 2 * u + w / 2, r.Width + 4 * u - w, r.Height + 4 * u - w);
+                    using (var p = Palette.Round(rr, 4 * u))
+                    using (var pen = new Pen(sel ? Palette.Fore : Palette.BorderStrong, w)) g.DrawPath(pen, p);
+                }
+            }
+            var m = MoreRect;
+            if (hot == colors.Length || focusIndex == colors.Length)
+                using (var p = Palette.Round(new RectangleF(m.X, m.Y + u, m.Width, m.Height - 2 * u), 4 * u))
+                using (var b = new SolidBrush(hoverC)) g.FillPath(b, p);
+            TextRenderer.DrawText(g, L.T("settings.color.more"), Font, new Rectangle(m.X + Dpi.S(12), m.Y, m.Width - Dpi.S(24), m.Height),
+                Palette.Fore, TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // Position der Statusmeldung: kleiner Bildschirm mit 3×3 Feldern (aus AV Tray Controller)
+    class PositionPicker : ModernControl
+    {
+        string value = "bc";
+        int hot = -1, focusIndex;
+        readonly ToolTip tip = new ToolTip();
+        public event EventHandler ValueChanged;
+        public event EventHandler Reselected;
+
+        public PositionPicker() { Size = new Size(256, 102); Cursor = Cursors.Hand; }
+
+        public string Value
+        {
+            get { return value; }
+            set { int i = Array.IndexOf(Settings.MessagePositions, value); this.value = i >= 0 ? value : "bc"; focusIndex = Math.Max(0, i); Invalidate(); }
+        }
+
+        int Selected { get { return Array.IndexOf(Settings.MessagePositions, value); } }
+
+        RectangleF Cell(int i)
+        {
+            float u = Dpi.F, pad = 8 * u, gap = 6 * u;
+            float cw = (Width - 1 - 2 * pad - 2 * gap) / 3f, ch = (Height - 1 - 2 * pad - 2 * gap) / 3f;
+            return new RectangleF((float)Math.Round(0.5f + pad + (i % 3) * (cw + gap)), (float)Math.Round(0.5f + pad + (i / 3) * (ch + gap)),
+                                  (float)Math.Round(cw), (float)Math.Round(ch));
+        }
+
+        int IndexAt(Point p) { for (int i = 0; i < 9; i++) if (Cell(i).Contains(p)) return i; return -1; }
+
+        void Choose(int i, bool click)
+        {
+            if (i < 0 || !Enabled) return;
+            focusIndex = i;
+            string v = Settings.MessagePositions[i];
+            if (v == value) { if (click && Reselected != null) Reselected(this, EventArgs.Empty); return; }
+            value = v;
+            Invalidate();
+            if (ValueChanged != null) ValueChanged(this, EventArgs.Empty);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int i = IndexAt(e.Location);
+            if (i != hot) { hot = i; tip.SetToolTip(this, i >= 0 ? Settings.MessagePositionName(i) : null); Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { hot = -1; base.OnMouseLeave(e); }
+        protected override void OnMouseClick(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { Focus(); Choose(IndexAt(e.Location), true); } base.OnMouseClick(e); }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Left || k == Keys.Right || k == Keys.Up || k == Keys.Down || base.IsInputKey(k); }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            int f = focusIndex;
+            if (e.KeyCode == Keys.Left && f % 3 > 0) f--;
+            else if (e.KeyCode == Keys.Right && f % 3 < 2) f++;
+            else if (e.KeyCode == Keys.Up && f >= 3) f -= 3;
+            else if (e.KeyCode == Keys.Down && f < 6) f += 3;
+            if (f != focusIndex) Choose(f, false);
+            base.OnKeyDown(e);
+        }
+
+        protected override void Dispose(bool disposing) { if (disposing) tip.Dispose(); base.Dispose(disposing); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            float u = Dpi.F;
+            using (var p = Palette.Round(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 6 * u))
+            {
+                using (var b = new SolidBrush(Palette.Surface)) g.FillPath(b, p);
+                using (var pen = new Pen(Focused && ShowFocusCues ? Palette.Accent : Palette.Border)) g.DrawPath(pen, p);
+            }
+            int sel = Selected;
+            for (int i = 0; i < 9; i++)
+            {
+                var r = Cell(i);
+                bool isSel = i == sel, isHot = i == hot && Enabled;
+                Color fill = isSel ? (Enabled ? (isHot ? Palette.AccentHover : Palette.Accent) : Palette.Disabled)
+                                   : isHot ? Palette.SurfaceHover : Palette.Window;
+                using (var p = Palette.Round(r, 4 * u))
+                {
+                    using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                    if (!isSel)
+                        using (var p2 = Palette.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), 4 * u))
+                        using (var pen = new Pen(isHot ? Palette.BorderStrong : Palette.Border)) g.DrawPath(pen, p2);
+                }
+            }
+        }
+    }
+
+    // Feld zum Aufnehmen einer Tastenkombination (aus AV Tray Controller, erweitert um Win, „löschen“ und Status):
+    // anklicken, Kombination drücken (mit Strg, Alt oder Win); Entf/Rücktaste löscht, Esc bricht ab.
+    // Rechts im Feld: oranges „!“ = von einem anderen Programm belegt, grüner Haken = gerade gedrückt und angekommen.
+    class HotkeyBox : ModernControl
+    {
+        uint mods, vk;
+        bool recording, taken;
+        readonly WinTimer flashTimer = new WinTimer { Interval = 1500 };
+        bool flashing;
+        readonly ToolTip tip = new ToolTip();
+        public event EventHandler Changed;
+        // während der Aufnahme meldet die App ihre eigenen Tastenkürzel ab (sonst kämen sie nicht hier an)
+        public static event Action<bool> RecordingChanged;
+
+        public HotkeyBox()
+        {
+            Size = new Size(256, 32);
+            Cursor = Cursors.Hand;
+            flashTimer.Tick += (s, e) => { flashTimer.Stop(); flashing = false; Invalidate(); };
+        }
+
+        public uint Mods { get { return mods; } }
+        public uint Vk { get { return vk; } }
+        public void SetKeys(uint m, uint k) { mods = m; vk = k; Invalidate(); }
+
+        public bool Taken
+        {
+            get { return taken; }
+            set
+            {
+                if (taken == value) return;
+                taken = value;
+                tip.SetToolTip(this, taken ? L.T("settings.keys.takenTip") : null);
+                Invalidate();
+            }
+        }
+
+        // Tastenkürzel ist angekommen (Test in den Einstellungen)
+        public void Flash()
+        {
+            flashing = true;
+            flashTimer.Stop();
+            flashTimer.Start();
+            Invalidate();
+        }
+
+        void SetRecording(bool on)
+        {
+            if (recording == on) return;
+            recording = on;
+            Invalidate();
+            if (RecordingChanged != null) RecordingChanged(on);
+        }
+
+        void Commit(uint m, uint k)
+        {
+            mods = m; vk = k;
+            SetRecording(false);
+            Invalidate();
+            if (Changed != null) Changed(this, EventArgs.Empty);
+        }
+
+        bool xHover;
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left)
+            {
+                // ✕ rechts im Feld: Belegung löschen
+                if (vk != 0 && !recording && ClearX.Rect(this).Contains(e.Location)) Commit(0, 0);
+                else { Focus(); SetRecording(true); }
+            }
+            base.OnMouseDown(e);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            bool h = vk != 0 && !recording && ClearX.Rect(this).Contains(e.Location);
+            if (h != xHover) { xHover = h; Cursor = h ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { xHover = false; base.OnMouseLeave(e); }
+        protected override void OnLostFocus(EventArgs e) { SetRecording(false); base.OnLostFocus(e); }
+        protected override void OnEnabledChanged(EventArgs e) { if (!Enabled) SetRecording(false); base.OnEnabledChanged(e); }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { flashTimer.Dispose(); tip.Dispose(); }
+            base.Dispose(disposing);
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            var key = keyData & Keys.KeyCode;
+            if (!recording)
+            {
+                if (keyData == Keys.Enter || keyData == Keys.Space) { SetRecording(true); return true; }
+                if (keyData == Keys.Delete || keyData == Keys.Back) { if (vk != 0) Commit(0, 0); return true; }
+                return base.ProcessCmdKey(ref msg, keyData);
+            }
+            if (key == Keys.Escape) { SetRecording(false); return true; }
+            if (key == Keys.ControlKey || key == Keys.Menu || key == Keys.ShiftKey || key == Keys.LWin || key == Keys.RWin) return true;
+            uint m = 0;
+            if ((keyData & Keys.Control) != 0) m |= Hotkeys.Ctrl;
+            if ((keyData & Keys.Alt) != 0) m |= Hotkeys.Alt;
+            if ((keyData & Keys.Shift) != 0) m |= Hotkeys.Shift;
+            if (Native.KeyDown(0x5B) || Native.KeyDown(0x5C)) m |= Hotkeys.Win;
+            if ((m & (Hotkeys.Ctrl | Hotkeys.Alt | Hotkeys.Win)) == 0)
+            {
+                if (keyData == Keys.Delete || keyData == Keys.Back) Commit(0, 0);   // ohne Zusatztaste: löschen
+                return true;                                                         // sonst weiter warten
+            }
+            Commit(m, (uint)key);
+            return true;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            float u = Dpi.F;
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            bool warn = taken && !recording && Enabled && vk != 0;
+            using (var p = Palette.Round(r, 5 * u))
+            {
+                using (var b = new SolidBrush(!Enabled ? Palette.Surface : hover ? Palette.SurfaceHover : Palette.Surface)) g.FillPath(b, p);
+                Color line = recording ? Palette.Accent : warn ? Palette.Orange : flashing ? Palette.Green : Palette.Border;
+                using (var pen = new Pen(line, recording || warn || flashing ? 1.5f * u : 1f)) g.DrawPath(pen, p);
+            }
+            int right = Dpi.S(8);
+            if (vk != 0 && !recording && Enabled) { ClearX.Draw(g, ClearX.Rect(this), xHover); right = ClearX.Rect(this).Width; }
+            int mark = (warn || flashing) && !recording ? Dpi.S(22) : 0;
+            if (mark > 0) StatusMark.Draw(g, new RectangleF(Width - right - Dpi.S(18), (Height - Dpi.S(16)) / 2f, Dpi.S(16), Dpi.S(16)), flashing);
+            string text = recording ? L.T("key.press") : Hotkeys.Text(mods, vk);
+            TextRenderer.DrawText(g, text, Font, new Rectangle(Dpi.S(11), 0, Width - Dpi.S(11) - right - mark, Height),
+                !Enabled ? Palette.Disabled : recording || vk == 0 ? Palette.ForeDim : Palette.Fore,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // ✕ rechts in einem Aufnahme-Feld: Belegung löschen (beim Überfahren hinterlegt)
+    static class ClearX
+    {
+        public static Rectangle Rect(Control c) { int w = Dpi.S(30); return new Rectangle(c.Width - w, 0, w, c.Height); }
+
+        public static void Draw(Graphics g, Rectangle r, bool hover)
+        {
+            float u = Dpi.F, cx = r.X + r.Width / 2f - 2 * u, cy = r.Y + r.Height / 2f, d = 4f * u;
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (hover)
+                using (var p = Palette.Round(new RectangleF(cx - 11 * u, cy - 11 * u, 22 * u, 22 * u), 4 * u))
+                using (var b = new SolidBrush(Palette.Dark ? Color.FromArgb(70, 70, 70) : Color.FromArgb(225, 225, 225))) g.FillPath(b, p);
+            using (var pen = new Pen(hover ? Palette.Fore : Palette.ForeDim, 1.3f * u) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+            {
+                g.DrawLine(pen, cx - d, cy - d, cx + d, cy + d);
+                g.DrawLine(pen, cx + d, cy - d, cx - d, cy + d);
+            }
+            g.SmoothingMode = old;
+        }
+    }
+
+    // kleines rundes Zeichen: grüner Haken (ok) oder oranges Ausrufezeichen (Konflikt)
+    static class StatusMark
+    {
+        public static void Draw(Graphics g, RectangleF r, bool ok)
+        {
+            var old = g.SmoothingMode;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var b = new SolidBrush(ok ? Palette.Green : Palette.Orange)) g.FillEllipse(b, r);
+            float k = r.Width / 16f;
+            using (var pen = new Pen(Color.White, 1.6f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                if (ok)
+                    g.DrawLines(pen, new[] { new PointF(r.X + 4.5f * k, r.Y + 8.3f * k), new PointF(r.X + 7f * k, r.Y + 10.8f * k), new PointF(r.X + 11.5f * k, r.Y + 5.5f * k) });
+                else
+                {
+                    g.DrawLine(pen, r.X + 8 * k, r.Y + 4 * k, r.X + 8 * k, r.Y + 9 * k);
+                    using (var b = new SolidBrush(Color.White)) g.FillEllipse(b, r.X + 7 * k, r.Y + 10.8f * k, 2 * k, 2 * k);
+                }
+            }
+            g.SmoothingMode = old;
+        }
+    }
+
+    // Feld zum Aufnehmen der Taste(n) beim Ziehen: anklicken, Zusatztaste(n) und/oder Maustaste drücken und loslassen.
+    // Aufgenommen wird alles, was zusammen gedrückt war. Entf/Rücktaste = nicht belegt, Esc bricht ab.
+    class DragKeyBox : ModernControl
+    {
+        int mask, union;
+        bool recording, warn;
+        readonly WinTimer poll = new WinTimer { Interval = 15 };
+        public event EventHandler Changed;
+
+        public DragKeyBox()
+        {
+            Size = new Size(256, 32);
+            Cursor = Cursors.Hand;
+            poll.Tick += Poll;
+        }
+
+        public int Mask { get { return mask; } }
+        public void SetMask(int m) { mask = m; Invalidate(); }
+        public bool Warn { get { return warn; } set { if (warn != value) { warn = value; Invalidate(); } } }
+
+        void Start()
+        {
+            recording = true;
+            union = 0;
+            poll.Start();
+            Invalidate();
+        }
+
+        void Stop()
+        {
+            recording = false;
+            poll.Stop();
+            Invalidate();
+        }
+
+        void Poll(object sender, EventArgs e)
+        {
+            if (Native.KeyDown(0x1B)) { Stop(); return; }
+            int m = DragCombo.Pressed();
+            if (m != 0) { if ((union | m) != union) { union |= m; Invalidate(); } }
+            else if (union != 0)
+            {
+                mask = union;
+                Stop();
+                if (Changed != null) Changed(this, EventArgs.Empty);
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Left && !recording)
+            {
+                // ✕ rechts im Feld: Belegung löschen
+                if (mask != 0 && ClearX.Rect(this).Contains(e.Location))
+                {
+                    mask = 0;
+                    Invalidate();
+                    if (Changed != null) Changed(this, EventArgs.Empty);
+                }
+                else { Focus(); Start(); }
+            }
+            base.OnMouseDown(e);
+        }
+
+        bool xHover;
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            bool h = mask != 0 && !recording && ClearX.Rect(this).Contains(e.Location);
+            if (h != xHover) { xHover = h; Cursor = h ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { xHover = false; base.OnMouseLeave(e); }
+
+        protected override void OnLostFocus(EventArgs e) { if (recording) Stop(); base.OnLostFocus(e); }
+        protected override void OnEnabledChanged(EventArgs e) { if (!Enabled && recording) Stop(); base.OnEnabledChanged(e); }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (recording)
+            {
+                var key = keyData & Keys.KeyCode;
+                if ((key == Keys.Delete || key == Keys.Back) && union == 0)
+                {
+                    mask = 0;
+                    Stop();
+                    if (Changed != null) Changed(this, EventArgs.Empty);
+                }
+                return true;   // Tasten nicht weitergeben (Alt würde sonst das Fenstermenü vorbereiten)
+            }
+            if (keyData == Keys.Enter || keyData == Keys.Space) { Start(); return true; }
+            if ((keyData == Keys.Delete || keyData == Keys.Back) && mask != 0)
+            {
+                mask = 0;
+                Invalidate();
+                if (Changed != null) Changed(this, EventArgs.Empty);
+                return true;
+            }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) poll.Dispose();
+            base.Dispose(disposing);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            Palette.PrepareBackground(this, g);
+            float u = Dpi.F;
+            var r = new RectangleF(0.5f, 0.5f, Width - 1, Height - 1);
+            bool showWarn = warn && !recording && Enabled && mask != 0;
+            using (var p = Palette.Round(r, 5 * u))
+            {
+                using (var b = new SolidBrush(!Enabled ? Palette.Surface : hover ? Palette.SurfaceHover : Palette.Surface)) g.FillPath(b, p);
+                using (var pen = new Pen(recording ? Palette.Accent : showWarn ? Palette.Orange : Palette.Border, recording || showWarn ? 1.5f * u : 1f)) g.DrawPath(pen, p);
+            }
+            int right = Dpi.S(8);
+            if (mask != 0 && !recording && Enabled) { ClearX.Draw(g, ClearX.Rect(this), xHover); right = ClearX.Rect(this).Width; }
+            int markW = showWarn ? Dpi.S(22) : 0;
+            if (showWarn) StatusMark.Draw(g, new RectangleF(Width - right - Dpi.S(18), (Height - Dpi.S(16)) / 2f, Dpi.S(16), Dpi.S(16)), false);
+            string text = recording ? (union == 0 ? L.T("drag.press") : DragCombo.Text(union)) : DragCombo.Text(mask);
+            TextRenderer.DrawText(g, text, Font, new Rectangle(Dpi.S(11), 0, Width - Dpi.S(11) - right - markW, Height),
+                !Enabled ? Palette.Disabled : recording || mask == 0 ? Palette.ForeDim : Palette.Fore,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    // Zeigt, wofür die gewählte Farbe gilt: Desktop-Auswahl, Meldungen, Desktop-Wechsel – alle in exakt derselben Farbe
+    class ColorUsagePreview : Control
+    {
+        public ColorUsagePreview()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            TabStop = false;
+            Size = new Size(256, 92);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : Palette.Window);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            float u = Dpi.F;
+            int colW = Width / 3, box = Dpi.S(40);   // Beschriftung bis zu zwei Zeilen (Zeilenumbruch in der Sprachdatei)
+            Color app = Palette.AppColor, on = Palette.GlyphOn(app);
+            string[] captions = { L.T("settings.color.use.picker"), L.T("settings.color.use.messages"), L.T("settings.color.use.switch") };
+            using (var bold = new Font("Segoe UI Semibold", 11f))
+            using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                for (int i = 0; i < 3; i++)
+                {
+                    float cx = i * colW + colW / 2f;
+                    var r = new RectangleF((float)Math.Round(cx - box / 2f) + 0.5f, 0.5f, box - 1, box - 1);
+                    if (i == 0)   // Kachel unter dem Mauszeiger
+                    {
+                        // so hoch wie die beiden anderen Felder, dafür breiter (Kachel ist querformatig)
+                        var t = new RectangleF(r.X - 8 * u, r.Y, r.Width + 16 * u, r.Height);
+                        using (var p = Palette.Round(t, 7 * u)) using (var b = new SolidBrush(app)) g.FillPath(b, p);
+                        using (var b = new SolidBrush(on)) g.DrawString("2", bold, b, t, center);
+                    }
+                    else if (i == 1)   // Feld der Statusmeldung
+                    {
+                        using (var p = Palette.Round(r, 7 * u)) using (var b = new SolidBrush(app)) g.FillPath(b, p);
+                        float gs = 24 * u;
+                        Glyphs.Draw(g, Glyph.Desktops, new RectangleF(cx - gs / 2f, r.Y + (r.Height - gs) / 2f, gs, gs), on);
+                    }
+                    else   // Anzeige beim Desktop-Wechsel
+                    {
+                        using (var p = Palette.Round(r, 8 * u)) using (var b = new SolidBrush(app)) g.FillPath(b, p);
+                        using (var b = new SolidBrush(on)) g.DrawString("3", bold, b, r, center);
+                    }
+                    TextRenderer.DrawText(g, captions[i], Font, new Rectangle(i * colW, box + Dpi.S(6), colW, Height - box - Dpi.S(6)), Palette.Fore,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                }
+        }
+    }
+
+    // Tray-Symbol in Originalgröße auf einem Stück dunkler und heller Taskleiste (je nach Stil schlicht oder farbig)
+    class TrayStripPreview : Control
+    {
+        public TrayStripPreview()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            TabStop = false;
+            Size = new Size(256, 64);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : Palette.Window);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float u = Dpi.F;
+            int size = SystemInformation.SmallIconSize.Width, gap = Dpi.S(12), stripH = Dpi.S(40);
+            int stripW = (Width - gap) / 2;
+            string[] captions = { L.T("settings.tray.dark"), L.T("settings.tray.light") };
+            for (int i = 0; i < 2; i++)
+            {
+                bool dark = i == 0;
+                var r = new RectangleF(i * (stripW + gap) + 0.5f, 0.5f, stripW - 1, stripH - 1);
+                using (var p = Palette.Round(r, 6 * u))
+                {
+                    using (var b = new SolidBrush(dark ? Color.FromArgb(28, 28, 28) : Color.FromArgb(238, 238, 238))) g.FillPath(b, p);
+                    using (var pen = new Pen(Palette.Border)) g.DrawPath(pen, p);
+                }
+                using (var bmp = IconArt.TrayBitmap(dark, size, Settings.TrayNumber ? 2 : 0))
+                    g.DrawImageUnscaled(bmp, (int)Math.Round(r.X + (r.Width - size) / 2f), (int)Math.Round(r.Y + (r.Height - size) / 2f));
+                TextRenderer.DrawText(g, captions[i], Font, new Rectangle(i * (stripW + gap), stripH + Dpi.S(4), stripW, Dpi.S(20)), Palette.ForeDim,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            }
+        }
+    }
+
+    // =======================================================================
+    // Symbole: Fluent UI System Icons (eingebetteter Auszug, MIT – wie AV Tray Controller)
+    // =======================================================================
+    static class FluentIcons
+    {
+        [DllImport("gdi32.dll")] static extern IntPtr AddFontMemResourceEx(IntPtr font, uint length, IntPtr pdv, out uint fonts);
+
+        // Name:Größe=Codepunkt (aus FluentSystemIcons-Regular.json bzw. -Filled.json für "_filled")
+        static readonly string[] Table = {
+            "checkmark:12=F293,16=E305,20=F294,24=F295,28=F296,32=F8D4,48=E306",
+            // zwei Desktops mit Pfeil: Andi wählte zuerst Nr. 3 (arrow_flow_square_multiple), dann Nr. 5 (slide_multiple_arrow_right,
+            // nur 20/24 px vorhanden) – Nr. 3 bleibt zum Vergleichen im Auszug. Verwendet über DesktopGlyph.
+            "arrow_flow_square_multiple:16=F0BA8,20=F0BA9,24=F0BAA,28=F0BAB,32=F0BAC,48=F0BAD",
+            "slide_multiple_arrow_right:20=EB1E,24=EB1F",
+            // Kandidat aus Andis Zeichentabelle (Segoe „Pfeil in Fenster“): Fluent-UI-Gegenstück, auch in 16 px
+            "panel_right_contract:16=E8C1,20=E8C2,24=E8C3,28=F0A32",
+            // Bildschirm-Rahmen für die Desktop-Nummer im Tray
+            "desktop:16=F358,20=F359,24=F35A,28=F35B,32=E487,48=F083D",
+            "important_filled:12=F4A4,16=F4A5,20=F4A6,24=F4A7,28=F0AF9,32=F0457"
+        };
+
+        static bool? loaded;
+        static PrivateFontCollection pfc;
+        static Dictionary<string, SortedDictionary<int, int>> map;
+
+        public static bool Available { get { Load(); return loaded == true; } }
+        static FontFamily Family { get { Load(); return loaded == true ? pfc.Families[0] : null; } }
+
+        // für GDI (Tray-Symbol): Schriftname, Zeichen in der Variante für die Pixelgröße, Abstand Oberkante → Raster
+        public const string Face = "FluentSystemIcons-Regular";
+        // Symbol „zwei Desktops mit Pfeil“ (Meldungen, Desktop-Auswahl, Programmsymbol, Tray)
+        public const string DesktopGlyph = "panel_right_contract";   // Andi: B („Pfeil in Fenster“), 26.12.2026
+        const float EmUnits = 500f, WinAscent = 545f;   // Raster 500 Einheiten, Windows-Oberlänge 545
+        public static float TopOffset(float em) { return (WinAscent - EmUnits) / EmUnits * em; }
+        public static string Char(string name, float px) { Load(); string ch; VariantSize(name, px, out ch); return ch; }
+
+        static void Load()
+        {
+            if (loaded != null) return;
+            loaded = false;
+            try
+            {
+                map = new Dictionary<string, SortedDictionary<int, int>>();
+                foreach (var row in Table)
+                {
+                    var parts = row.Split(':');
+                    var sizes = new SortedDictionary<int, int>();
+                    foreach (var e in parts[1].Split(','))
+                    {
+                        var kv = e.Split('=');
+                        sizes[int.Parse(kv[0])] = int.Parse(kv[1], NumberStyles.HexNumber);
+                    }
+                    map[parts[0]] = sizes;
+                }
+                using (var st = Assembly.GetExecutingAssembly().GetManifestResourceStream("FluentIcons.ttf"))
+                {
+                    if (st == null) return;
+                    var data = new byte[st.Length];
+                    st.Read(data, 0, data.Length);
+                    IntPtr mem = Marshal.AllocCoTaskMem(data.Length);   // bleibt bis Programmende reserviert
+                    Marshal.Copy(data, 0, mem, data.Length);
+                    uint count;
+                    IntPtr gdi = AddFontMemResourceEx(mem, (uint)data.Length, IntPtr.Zero, out count);
+                    pfc = new PrivateFontCollection();
+                    pfc.AddMemoryFont(mem, data.Length);
+                    loaded = gdi != IntPtr.Zero && pfc.Families.Length > 0;
+                }
+            }
+            catch (Exception) { loaded = false; }
+        }
+
+        static int VariantSize(string name, float px, out string ch)
+        {
+            ch = null;
+            SortedDictionary<int, int> sizes;
+            if (map == null || !map.TryGetValue(name, out sizes)) return 0;
+            int best = -1, code = 0;
+            foreach (var kv in sizes) { if (kv.Key <= px + 0.5f || best < 0) { best = kv.Key; code = kv.Value; } }
+            ch = char.ConvertFromUtf32(code);
+            return best;
+        }
+
+        // Symbol als gefüllte Form, optisch mittig im Quadrat r
+        // Symbol nach seinen tatsächlichen Umrissen in das Rechteck r einpassen (Seitenverhältnis bleibt, mittig).
+        // Die Glyphen füllen ihr Schrift-Raster nur zu gut 80 % – für Tray und Logo soll das Symbol die Fläche nutzen.
+        // snap: Lage auf ganze Pixel (kleine Größen wirken sonst zusätzlich weich).
+        public static bool DrawFit(Graphics g, string name, RectangleF r, Color c, bool snap)
+        {
+            if (!Available) return false;
+            string ch;
+            int vs = VariantSize(name, Math.Min(r.Width, r.Height), out ch);
+            if (ch == null) return false;
+            using (var path = new GraphicsPath())
+            using (var b = new SolidBrush(c))
+            {
+                path.AddString(ch, Family, (int)FontStyle.Regular, vs > 0 ? vs : 24, new PointF(0, 0), StringFormat.GenericTypographic);
+                var bounds = path.GetBounds();
+                if (bounds.Width <= 0 || bounds.Height <= 0) return false;
+                float k = Math.Min(r.Width / bounds.Width, r.Height / bounds.Height);
+                float w = bounds.Width * k, h = bounds.Height * k;
+                float dx = r.X + (r.Width - w) / 2f, dy = r.Y + (r.Height - h) / 2f;
+                if (snap) { dx = (float)Math.Round(dx); dy = (float)Math.Round(dy); }
+                using (var m = new Matrix())
+                {
+                    m.Translate(dx, dy);
+                    m.Scale(k, k);
+                    m.Translate(-bounds.X, -bounds.Y);
+                    path.Transform(m);
+                }
+                var mode = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(b, path);
+                g.SmoothingMode = mode;
+            }
+            return true;
+        }
+
+        public static bool Draw(Graphics g, string name, RectangleF r, Color c)
+        {
+            if (!Available) return false;
+            string ch;
+            int vs = VariantSize(name, r.Width, out ch);
+            if (ch == null) return false;
+            float em = r.Width;
+            if (vs > 0 && vs >= 0.8f * r.Width) em = vs;
+            using (var path = new GraphicsPath())
+            using (var b = new SolidBrush(c))
+            {
+                path.AddString(ch, Family, (int)FontStyle.Regular, em, new PointF(0, 0), StringFormat.GenericTypographic);
+                var bounds = path.GetBounds();
+                if (bounds.Width > 0 && bounds.Height > 0)
+                    using (var m = new Matrix())
+                    {
+                        float dx = r.X + r.Width / 2f - (bounds.X + bounds.Width / 2f), dy = r.Y + r.Height / 2f - (bounds.Y + bounds.Height / 2f);
+                        if (em < 20) { dx = (float)Math.Round(dx); dy = (float)Math.Round(dy); }
+                        m.Translate(dx, dy);
+                        path.Transform(m);
+                    }
+                var mode = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(b, path);
+                g.SmoothingMode = mode;
+            }
+            return true;
+        }
+    }
+
+    enum Glyph { Desktops, Warning, Check }
+
+    static class Glyphs
+    {
+        public static void Draw(Graphics g, Glyph kind, RectangleF r, Color c)
+        {
+            string fluent = kind == Glyph.Desktops ? FluentIcons.DesktopGlyph : kind == Glyph.Warning ? "important_filled" : "checkmark";
+            if (FluentIcons.Draw(g, fluent, r, c)) return;
+            // Ersatz, falls die Schrift nicht lädt
+            float k = r.Width / 20f, x = r.X, y = r.Y;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using (var pen = new Pen(c, 1.7f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+            {
+                if (kind == Glyph.Desktops)
+                {
+                    using (var p = Palette.Round(new RectangleF(x + 2 * k, y + 2 * k, 13 * k, 10 * k), 2 * k)) g.DrawPath(pen, p);
+                    using (var p = Palette.Round(new RectangleF(x + 5 * k, y + 8 * k, 13 * k, 10 * k), 2 * k)) g.DrawPath(pen, p);
+                }
+                else if (kind == Glyph.Warning)
+                {
+                    g.DrawLine(pen, x + 10 * k, y + 3 * k, x + 10 * k, y + 12 * k);
+                    using (var b = new SolidBrush(c)) g.FillEllipse(b, x + 8.8f * k, y + 15 * k, 2.4f * k, 2.4f * k);
+                }
+                else g.DrawLines(pen, new[] { new PointF(x + 3 * k, y + 10.5f * k), new PointF(x + 8 * k, y + 15 * k), new PointF(x + 17 * k, y + 5 * k) });
+            }
+        }
+    }
+
+    // =======================================================================
+    // Tray-Symbol und Programmsymbol
+    // =======================================================================
+    static class IconArt
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct BITMAPINFOHEADER
+        {
+            public int biSize, biWidth, biHeight;
+            public short biPlanes, biBitCount;
+            public int biCompression, biSizeImage, biXPelsPerMeter, biYPelsPerMeter, biClrUsed, biClrImportant;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ICONINFO { public bool fIcon; public int xHotspot, yHotspot; public IntPtr hbmMask, hbmColor; }
+        [DllImport("gdi32.dll")] static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
+        [DllImport("gdi32.dll")] static extern IntPtr CreateBitmap(int width, int height, uint planes, uint bitCount, byte[] bits);
+        [DllImport("user32.dll")] static extern IntPtr CreateIconIndirect(ref ICONINFO info);
+        [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+        static extern IntPtr CreateFont(int h, int w, int esc, int orient, int weight, uint italic, uint underline, uint strike,
+                                        uint charset, uint outPrec, uint clipPrec, uint quality, uint pitch, string face);
+        [DllImport("gdi32.dll")] static extern int SetBkMode(IntPtr hdc, int mode);
+        [DllImport("gdi32.dll")] static extern uint SetTextColor(IntPtr hdc, int color);
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode)] static extern bool TextOut(IntPtr hdc, int x, int y, string text, int length);
+
+        // Eigenes HICON aus unveränderten BGRA-Pixeln (Bitmap.GetHicon() macht halbtransparente Kanten fransig)
+        public static IntPtr CreateAlphaIcon(Bitmap bmp)
+        {
+            int w = bmp.Width, h = bmp.Height;
+            var bmi = new BITMAPINFOHEADER { biSize = 40, biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
+            IntPtr bits;
+            IntPtr color = CreateDIBSection(IntPtr.Zero, ref bmi, 0, out bits, IntPtr.Zero, 0);
+            if (color == IntPtr.Zero) return bmp.GetHicon();
+            var data = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var row = new byte[w * 4];
+            for (int y = 0; y < h; y++)
+            {
+                Marshal.Copy(new IntPtr(data.Scan0.ToInt64() + (long)y * data.Stride), row, 0, row.Length);
+                Marshal.Copy(row, 0, new IntPtr(bits.ToInt64() + (long)y * w * 4), row.Length);
+            }
+            bmp.UnlockBits(data);
+            IntPtr mask = CreateBitmap(w, h, 1, 1, new byte[((w + 15) / 16) * 2 * h]);
+            var info = new ICONINFO { fIcon = true, hbmMask = mask, hbmColor = color };
+            IntPtr icon = CreateIconIndirect(ref info);
+            Native.DeleteObject(color);
+            Native.DeleteObject(mask);
+            return icon != IntPtr.Zero ? icon : bmp.GetHicon();
+        }
+
+        // Windows-Symbolschrift (dieselbe wie bei WLAN, Lautstärke und OneDrive im Infobereich)
+        static string iconFont;
+        static string IconFont
+        {
+            get
+            {
+                if (iconFont == null)
+                {
+                    iconFont = "";
+                    foreach (var name in new[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+                        using (var f = new Font(name, 12f))
+                            if (string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)) { iconFont = name; break; }
+                }
+                return iconFont;
+            }
+        }
+
+        // Glyphe per GDI (mit Font-Hinting wie die Windows-Symbole) als Deckkraft-Maske in Vordergrundfarbe; null = ging nicht
+        static Bitmap GlyphBitmap(string glyph, string face, float em, float oy, int size, Color fg)
+        {
+            const uint ANTIALIASED_QUALITY = 4, DEFAULT_CHARSET = 1;
+            IntPtr hfont = CreateFont(-(int)Math.Round(em), 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, face);
+            if (hfont == IntPtr.Zero) return null;
+            try
+            {
+                using (var mask = new Bitmap(size, size, PixelFormat.Format32bppRgb))
+                {
+                    using (var g = Graphics.FromImage(mask))
+                    {
+                        g.Clear(Color.Black);
+                        IntPtr hdc = g.GetHdc();
+                        try
+                        {
+                            IntPtr old = Native.SelectObject(hdc, hfont);
+                            SetBkMode(hdc, 1);
+                            SetTextColor(hdc, 0xFFFFFF);
+                            TextOut(hdc, 0, (int)Math.Round(oy), glyph, glyph.Length);
+                            Native.SelectObject(hdc, old);
+                        }
+                        finally { g.ReleaseHdc(hdc); }
+                    }
+                    var rect = new Rectangle(0, 0, size, size);
+                    var src = mask.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                    var buf = new byte[src.Stride * size];
+                    Marshal.Copy(src.Scan0, buf, 0, buf.Length);
+                    mask.UnlockBits(src);
+                    bool any = false;
+                    double gamma = fg.GetBrightness() > 0.5f ? 1.0 : 1.25;   // dunkle Symbole leicht schlanker
+                    for (int i = 0; i < buf.Length; i += 4)
+                    {
+                        int c = Math.Max(buf[i], Math.Max(buf[i + 1], buf[i + 2]));
+                        int a = c == 0 ? 0 : (int)Math.Round(255 * Math.Pow(c / 255.0, gamma));
+                        if (a > 0) any = true;
+                        buf[i] = fg.B; buf[i + 1] = fg.G; buf[i + 2] = fg.R; buf[i + 3] = (byte)a;
+                    }
+                    if (!any) return null;
+                    var result = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+                    var dst = result.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                    Marshal.Copy(buf, 0, dst.Scan0, Math.Min(buf.Length, dst.Stride * size));
+                    result.UnlockBits(dst);
+                    return result;
+                }
+            }
+            catch (Exception) { return null; }
+            finally { Native.DeleteObject(hfont); }
+        }
+
+        // Tray: Symbol „zwei Desktops mit Pfeil“ (Fluent), schlicht wie die Windows-Symbole oder farbig
+        // Symbol als Bild: schlicht (weiß/dunkel) oder farbig (Farbe der App, einfarbig oder mit Glanz)
+        public static Bitmap TrayBitmap(bool dark, int size) { return TrayBitmap(dark, size, 0); }
+
+        // number > 0: Bildschirm (Fluent „desktop“) mit der Nummer des aktuellen Desktops darin
+        public static Bitmap TrayBitmap(bool dark, int size, int number)
+        {
+            Color fg = dark ? Color.White : Color.FromArgb(27, 27, 27);
+            var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                if (number > 0 && FluentIcons.DrawFit(g, "desktop", new RectangleF(0, 0, size, size), fg, true))
+                {
+                    DrawNumber(g, number, size, fg);
+                    if (Settings.IconColored) ColorMath.Tint(bmp, dark);
+                    return bmp;
+                }
+                // Symbol „zwei Desktops mit Pfeil“ (Fluent) nach seinen Umrissen auf die volle Symbolfläche, auf ganze Pixel
+                // (vorher per Schrift-Raster: bei 100 % nur ~13 statt 16 px). Ersatz: Windows-Symbol „Aktive Anwendungen“
+                if (!FluentIcons.DrawFit(g, FluentIcons.DesktopGlyph, new RectangleF(0, 0, size, size), fg, true))
+                {
+                    Bitmap seg = IconFont.Length > 0 ? GlyphBitmap("\uE7C4", IconFont, size, 0, size, fg) : null;
+                    if (seg != null) using (seg) g.DrawImageUnscaled(seg, 0, 0);
+                    else Glyphs.Draw(g, Glyph.Desktops, new RectangleF(0, 0, size, size), fg);
+                }
+            }
+            if (Settings.IconColored) ColorMath.Tint(bmp, dark);
+            return bmp;
+        }
+
+        // Zahl in die Bildschirmfläche (oberer Teil des Fluent-Bildschirms, Fuß bleibt frei); zweistellig kleiner
+        static void DrawNumber(Graphics g, int number, int size, Color fg)
+        {
+            string text = number.ToString(CultureInfo.InvariantCulture);
+            float screenH = size * 0.70f;
+            float px = size * (text.Length == 1 ? 0.56f : 0.46f);
+            using (var f = new Font("Segoe UI Semibold", px, GraphicsUnit.Pixel))
+            using (var path = new GraphicsPath())
+            using (var b = new SolidBrush(fg))
+            {
+                path.AddString(text, f.FontFamily, (int)FontStyle.Bold, px, new PointF(0, 0), StringFormat.GenericTypographic);
+                var bounds = path.GetBounds();
+                if (bounds.Width <= 0) return;
+                float dx = (float)Math.Round((size - bounds.Width) / 2f - bounds.X);
+                float dy = (float)Math.Round((screenH - bounds.Height) / 2f - bounds.Y + size * 0.02f);
+                using (var m = new Matrix()) { m.Translate(dx, dy); path.Transform(m); }
+                var mode = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(b, path);
+                g.SmoothingMode = mode;
+            }
+        }
+
+        public static Icon Tray() { return Tray(0); }
+
+        public static Icon Tray(int number)
+        {
+            int size = SystemInformation.SmallIconSize.Width;
+            using (var bmp = TrayBitmap(Theme.TaskbarDark, size, number))
+            {
+                IntPtr h = CreateAlphaIcon(bmp);
+                Icon icon;
+                using (var tmp = Icon.FromHandle(h)) icon = (Icon)tmp.Clone();
+                DestroyIcon(h);
+                return icon;
+            }
+        }
+
+        // Programmsymbol: silberne Kachel wie beim AV Tray Controller, darauf zwei gestaffelte Desktops
+        public static Bitmap Logo(int size)
+        {
+            var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.PixelOffsetMode = PixelOffsetMode.Half;
+                var r = new RectangleF(0.5f, 0.5f, size - 1, size - 1);
+                using (var p = Palette.Round(r, size * 0.22f))
+                {
+                    using (var b = new LinearGradientBrush(r, Color.FromArgb(246, 246, 246), Color.FromArgb(196, 198, 202), 90f)) g.FillPath(b, p);
+                    using (var pen = new Pen(Color.FromArgb(140, 120, 120, 120), Math.Max(1f, size / 64f))) g.DrawPath(pen, p);
+                }
+                // Symbol nach Umrissen auf ~2/3 der Kachel (wie die AV-Ligatur), sonst wirkte es klein im Kasten
+                float gs = size * 0.66f;
+                var gr = new RectangleF((size - gs) / 2f, (size - gs) / 2f, gs, gs);
+                if (!FluentIcons.DrawFit(g, FluentIcons.DesktopGlyph, gr, Color.FromArgb(24, 24, 24), false))
+                    Glyphs.Draw(g, Glyph.Desktops, gr, Color.FromArgb(24, 24, 24));
+            }
+            return bmp;
+        }
+    }
+
+    // Farbumrechnung (aus AV Tray Controller: HSL, Lesbarkeit auf der Taskleiste, Glanz-Verlauf)
+    static class ColorMath
+    {
+        public static float Lum(Color c) { return (0.2126f * c.R + 0.7152f * c.G + 0.0722f * c.B) / 255f; }
+
+        public static void ToHsl(Color c, out float h, out float s, out float l)
+        {
+            float r = c.R / 255f, g = c.G / 255f, b = c.B / 255f;
+            float max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            l = (max + min) / 2f;
+            if (max == min) { h = 0; s = 0; return; }
+            float d = max - min;
+            s = l > 0.5f ? d / (2f - max - min) : d / (max + min);
+            if (max == r) h = (g - b) / d + (g < b ? 6 : 0);
+            else if (max == g) h = (b - r) / d + 2;
+            else h = (r - g) / d + 4;
+            h *= 60f;
+        }
+
+        public static Color FromHsl(float h, float s, float l)
+        {
+            float c = (1 - Math.Abs(2 * l - 1)) * s, x = c * (1 - Math.Abs(h / 60f % 2 - 1)), m = l - c / 2;
+            float r = 0, g = 0, b = 0;
+            if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; } else if (h < 180) { g = c; b = x; }
+            else if (h < 240) { g = x; b = c; } else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+            return Color.FromArgb(Clamp((r + m) * 255), Clamp((g + m) * 255), Clamp((b + m) * 255));
+        }
+
+        static int Clamp(float v) { return Math.Max(0, Math.Min(255, (int)Math.Round(v))); }
+
+        // Farbe für die Taskleiste lesbar machen: dunkel → zu dunkle Farben aufhellen (Sättigung bleibt), hell → abdunkeln
+        public static Color Adapt(Color c, bool dark)
+        {
+            if (Settings.Color == Settings.ColorAccent) return Palette.AccentFor(dark);
+            float lum = Lum(c);
+            if (dark && lum < 0.30f)
+            {
+                float h, sat, l;
+                ToHsl(c, out h, out sat, out l);
+                float lo = l, hi = 1f;
+                for (int i = 0; i < 16; i++)
+                {
+                    float mid = (lo + hi) / 2f;
+                    if (Lum(FromHsl(h, sat, mid)) < 0.30f) lo = mid; else hi = mid;
+                }
+                return FromHsl(h, sat, hi);
+            }
+            if (!dark && lum > 0.25f) return Palette.Mix(c, Color.Black, 1f - 0.25f / lum);
+            return c;
+        }
+
+        // Farbe je Zeile (t = 0 oben … 1 unten): einfarbig oder Glanz (Glanz nur auf dunkler Taskleiste, hell = ruhiger Verlauf)
+        public static Color GlossAt(bool dark, float t)
+        {
+            Color b = Adapt(Palette.AppColor, dark);
+            if (Settings.IconEffect == Settings.EffectFlat) return b;
+            if (!dark) return Palette.Mix(Palette.Mix(b, Color.White, 0.10f), Palette.Mix(b, Color.Black, 0.30f), t);
+            Color a0 = Palette.Mix(b, Color.White, 0.42f), a1 = Palette.Mix(b, Color.White, 0.20f), b1 = Palette.Mix(b, Color.Black, 0.12f);
+            if (t < 0.42f) return Palette.Mix(a0, a1, t / 0.42f);
+            if (t < 0.52f) return Palette.Mix(a1, b, (t - 0.42f) / 0.10f);
+            return Palette.Mix(b, b1, (t - 0.52f) / 0.48f);
+        }
+
+        // Deckende Pixel eines Symbols zeilenweise einfärben (Deckkraft bleibt)
+        public static void Tint(Bitmap bmp, bool dark)
+        {
+            var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
+            var data = bmp.LockBits(rect, ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            var buf = new byte[data.Stride * bmp.Height];
+            Marshal.Copy(data.Scan0, buf, 0, buf.Length);
+            for (int y = 0; y < bmp.Height; y++)
+            {
+                Color c = GlossAt(dark, bmp.Height > 1 ? y / (float)(bmp.Height - 1) : 0f);
+                for (int x = 0; x < bmp.Width; x++)
+                {
+                    int o = y * data.Stride + x * 4;
+                    if (buf[o + 3] == 0) continue;
+                    buf[o] = c.B; buf[o + 1] = c.G; buf[o + 2] = c.R;
+                }
+            }
+            Marshal.Copy(buf, 0, data.Scan0, buf.Length);
+            bmp.UnlockBits(data);
+        }
+    }
+
+    // =======================================================================
+    // Einblendungen: Statuskarte (wie AV Tray Controller) und große Anzeige beim Desktop-Wechsel
+    // =======================================================================
+    // Layered Window mit Ein-/Ausblenden; Unterklassen liefern das fertige Bild
+    class LayeredCard : Form
+    {
+        readonly WinTimer anim;
+        Bitmap frame;
+        int posX, posY;
+        DateTime start;
+        bool shown;
+        protected int FadeIn = 150, Hold = 2000, FadeOut = 350;
+
+        protected static int ShadowSize { get { return Dpi.S(12); } }
+
+        public LayeredCard()
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            anim = new WinTimer { Interval = 16 };
+            anim.Tick += Animate;
+            CreateHandle();
+        }
+
+        protected override bool ShowWithoutActivation { get { return true; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x00080000 | 0x08000000 | 0x80 | 0x8 | 0x20;   // LAYERED | NOACTIVATE | TOOLWINDOW | TOPMOST | TRANSPARENT
+                return cp;
+            }
+        }
+
+        // Karte mit dezentem, weichem Schatten (Maße wie in der AV-Statusmeldung); r = Kartenfläche ohne Schatten
+        protected static void DrawCard(Graphics g, RectangleF r, float radius)
+        {
+            bool dark = Palette.Dark;
+            int sh = ShadowSize;
+            using (var sb = new SolidBrush(Color.FromArgb(dark ? 10 : 6, 0, 0, 0)))
+                for (int i = sh; i > 0; i -= 2)
+                    using (var p = Palette.Round(new RectangleF(r.X - i, r.Y - i + 2 * Dpi.F, r.Width + i * 2, r.Height + i * 2), radius + i))
+                        g.FillPath(sb, p);
+            using (var p = Palette.Round(new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1, r.Height - 1), radius))
+            {
+                using (var b = new SolidBrush(dark ? Color.FromArgb(252, 38, 38, 38) : Color.FromArgb(252, 255, 255, 255))) g.FillPath(b, p);
+                using (var pen = new Pen(dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0), 1f)) g.DrawPath(pen, p);
+            }
+        }
+
+        // Position wie AV Tray Controller: 3×3, Abstand 24 px, unten 60 px über der Taskleiste
+        protected static Point Place(string at, int w, int h, Rectangle wa)
+        {
+            int margin = Dpi.S(24);
+            int x = at[1] == 'l' ? wa.Left + margin : at[1] == 'r' ? wa.Right - w - margin : wa.Left + (wa.Width - w) / 2;
+            int y = at[0] == 't' ? wa.Top + margin : at[0] == 'm' ? wa.Top + (wa.Height - h) / 2 : wa.Bottom - h - Dpi.S(60);
+            return new Point(x, y);
+        }
+
+        protected static Color CardFore { get { return Palette.Dark ? Color.FromArgb(245, 245, 245) : Color.FromArgb(24, 24, 24); } }
+        protected static Color CardDim { get { return Palette.Dark ? Color.FromArgb(200, 200, 200) : Color.FromArgb(80, 80, 80); } }
+
+        // Bild übernehmen und zeigen; ist die Karte schon sichtbar, ohne erneutes Einblenden (kein Flackern)
+        protected void Present(Bitmap bmp, int x, int y)
+        {
+            if (frame != null) frame.Dispose();
+            frame = bmp;
+            posX = x; posY = y;
+            // schon sichtbar: beim Ausblenden aus der aktuellen Deckkraft wieder einblenden statt auf voll zu springen
+            byte now = shown ? CurrentAlpha() : (byte)0;
+            start = DateTime.Now.AddMilliseconds(-FadeIn * now / 255.0);
+            Native.PushLayered(Handle, frame, posX, posY, now);
+            if (!shown) { Native.ShowWindow(Handle, 4); shown = true; }
+            Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            anim.Start();
+        }
+
+        byte CurrentAlpha()
+        {
+            double t = (DateTime.Now - start).TotalMilliseconds;
+            if (t < FadeIn) return (byte)(255 * Math.Max(0, t) / FadeIn);
+            if (t < FadeIn + Hold) return 255;
+            if (t < FadeIn + Hold + FadeOut) return (byte)(255 * (1 - (t - FadeIn - Hold) / FadeOut));
+            return 0;
+        }
+
+        void Animate(object sender, EventArgs e)
+        {
+            double t = (DateTime.Now - start).TotalMilliseconds;
+            byte alpha;
+            if (t < FadeIn) alpha = (byte)(255 * t / FadeIn);
+            else if (t < FadeIn + Hold) alpha = 255;
+            else if (t < FadeIn + Hold + FadeOut) alpha = (byte)(255 * (1 - (t - FadeIn - Hold) / FadeOut));
+            else
+            {
+                anim.Stop();
+                Native.ShowWindow(Handle, 0);
+                shown = false;
+                return;
+            }
+            if (frame != null) Native.PushLayered(Handle, frame, posX, posY, alpha);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { anim.Dispose(); if (frame != null) frame.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
+    // Statuskarte: farbiges Feld mit Symbol, fetter Text, optional zweite Zeile; Position/Größe/Dauer aus den Einstellungen
+    sealed class StatusCard : LayeredCard
+    {
+        public void ShowMessage(string text, string sub, Color accent, Glyph glyph)
+        {
+            string sz = Settings.MessageSize;
+            float scale = sz == "l" ? 1.6f : sz == "m" ? 1.3f : 1f;
+            Func<float, int> Z = v => (int)Math.Round(v * Dpi.F * scale);
+            Hold = Math.Max(300, Settings.MessageDuration - 500);
+            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Bitmap bmp;
+            int w, h;
+            using (var font = new Font("Segoe UI Semibold", 14f * scale))
+            using (var detailFont = new Font("Segoe UI", 11.5f * scale))
+            {
+                SizeF ts, ss = SizeF.Empty;
+                int maxTextW = Math.Min(Z(440), wa.Width / 2);
+                using (var tmp = new Bitmap(1, 1))
+                using (var g = Graphics.FromImage(tmp))
+                {
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    ts = g.MeasureString(text, font, maxTextW);
+                    if (sub != null) ss = g.MeasureString(sub, detailFont, maxTextW);
+                }
+                float textW = Math.Max(ts.Width, ss.Width);
+                int radius = Z(14), circle = Z(44), inset = Z(15);
+                float subGap = -Z(4);
+                float textBlockH = ts.Height + (sub != null ? subGap + ss.Height : 0);
+                int cardH = Math.Max(circle + 2 * inset, (int)Math.Ceiling(textBlockH) + 2 * Z(14));
+                int cardW = inset + circle + Z(14) + (int)Math.Ceiling(textW) + Z(13);
+                int sh = ShadowSize;
+                w = cardW + sh * 2; h = cardH + sh * 2;
+                bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.Clear(Color.Transparent);
+                    DrawCard(g, new RectangleF(sh, sh, cardW, cardH), radius);
+                    float textTop = sh + (cardH - textBlockH) / 2f;
+                    var sq = new RectangleF(sh + inset, sh + (cardH - circle) / 2f, circle, circle);
+                    using (var b = new SolidBrush(accent))
+                    using (var p = Palette.Round(sq, Z(8)))
+                        g.FillPath(b, p);
+                    float gsz = 28 * Dpi.F * scale;
+                    Glyphs.Draw(g, glyph, new RectangleF(sq.X + (circle - gsz) / 2, sq.Y + (circle - gsz) / 2, gsz, gsz), Palette.GlyphOn(accent));
+                    float tx = sq.Right + Z(14);
+                    using (var b = new SolidBrush(CardFore))
+                        g.DrawString(text, font, b, new RectangleF(tx, textTop, (float)Math.Ceiling(ts.Width) + 1, (float)Math.Ceiling(ts.Height) + 1));
+                    if (sub != null)
+                        using (var b = new SolidBrush(CardDim))
+                            g.DrawString(sub, detailFont, b, new RectangleF(tx, textTop + ts.Height + subGap, (float)Math.Ceiling(ss.Width) + 1, (float)Math.Ceiling(ss.Height) + 1));
+                }
+            }
+            Point pos = Place(Settings.MessagePosition, w, h, wa);
+            Present(bmp, pos.X, pos.Y);
+        }
+    }
+
+    // Große Anzeige beim Desktop-Wechsel: Nummer im Farbfeld, Name, Punkte für alle Desktops (aktueller hervorgehoben).
+    // Position, Größe und Dauer wie bei der Statusmeldung einstellbar.
+    sealed class SwitchBanner : LayeredCard
+    {
+        public SwitchBanner() { FadeIn = 120; FadeOut = 280; }
+
+        public void ShowDesktop(int index, List<DesktopInfo> list)
+        {
+            Hold = Math.Max(200, Settings.SwitchBannerDuration - FadeIn - FadeOut + 200);
+            string sz = Settings.SwitchBannerSize;
+            float scale = sz == "s" ? 0.75f : sz == "l" ? 1.3f : 1f;
+            float u = Dpi.F * scale;
+            Func<float, int> Z = v => (int)Math.Round(v * u);
+            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            Color color = Palette.AppColor, on = Palette.GlyphOn(color);
+            int n = list == null ? 0 : list.Count;
+            string plain = L.T("desktop.name", index + 1);
+            string name = index >= 0 && index < n ? list[index].Name : plain;
+            bool custom = name != plain;
+            Bitmap bmp;
+            int w, h;
+            using (var fNum = new Font("Segoe UI Semibold", 40f * scale))
+            using (var fName = new Font("Segoe UI Semibold", 16f * scale))
+            using (var fSub = new Font("Segoe UI", 11f * scale))
+            {
+                // Größe für alle Desktops gleich (längster Name, zweite Zeile, sobald irgendein Desktop einen eigenen
+                // Namen hat) – sonst „hüpft“ die zentrierte Karte beim schnellen Wechseln, weil sie jedes Mal anders groß ist
+                SizeF nameSize, subSize = SizeF.Empty;
+                bool anyCustom = custom;
+                using (var tmp = new Bitmap(1, 1))
+                using (var g = Graphics.FromImage(tmp))
+                {
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    nameSize = g.MeasureString(name, fName, Z(420));
+                    for (int i = 0; i < n; i++)
+                    {
+                        string ni = list[i].Name, pi = L.T("desktop.name", i + 1);
+                        var sz2 = g.MeasureString(ni, fName, Z(420));
+                        nameSize = new SizeF(Math.Max(nameSize.Width, sz2.Width), Math.Max(nameSize.Height, sz2.Height));
+                        if (ni != pi) anyCustom = true;
+                    }
+                    if (anyCustom) subSize = g.MeasureString(L.T("desktop.name", Math.Max(n, index + 1)), fSub);
+                }
+                int tile = Z(96), pad = Z(28), dot = Z(8), dotGap = Z(8), pill = Z(22);
+                int dotsW = n > 1 ? (n - 1) * (dot + dotGap) + pill : 0;
+                int cardW = Math.Max(Z(240), Math.Max((int)Math.Ceiling(nameSize.Width), Math.Max((int)Math.Ceiling(subSize.Width), dotsW)) + 2 * pad);
+                int cardH = pad + tile + Z(14) + (int)Math.Ceiling(nameSize.Height) + (anyCustom ? (int)Math.Ceiling(subSize.Height) - Z(2) : 0)
+                            + (n > 1 ? Z(16) + dot : 0) + pad;
+                int sh = ShadowSize;
+                w = cardW + 2 * sh; h = cardH + 2 * sh;
+                bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.Clear(Color.Transparent);
+                    DrawCard(g, new RectangleF(sh, sh, cardW, cardH), Z(18));
+                    float cx = sh + cardW / 2f, y = sh + pad;
+                    var sq = new RectangleF(cx - tile / 2f, y, tile, tile);
+                    using (var b = new SolidBrush(color))
+                    using (var p = Palette.Round(sq, Z(16)))
+                        g.FillPath(b, p);
+                    using (var b = new SolidBrush(on)) g.DrawString((index + 1).ToString(), fNum, b, new RectangleF(sq.X, sq.Y + Z(2), sq.Width, sq.Height), center);
+                    y += tile + Z(14);
+                    using (var b = new SolidBrush(CardFore))
+                        g.DrawString(name, fName, b, new RectangleF(sh + pad, y, cardW - 2 * pad, nameSize.Height), center);
+                    y += nameSize.Height;
+                    if (anyCustom)
+                    {
+                        if (custom)
+                            using (var b = new SolidBrush(CardDim)) g.DrawString(plain, fSub, b, new RectangleF(sh + pad, y - Z(2), cardW - 2 * pad, subSize.Height), center);
+                        y += subSize.Height - Z(2);
+                    }
+                    if (n > 1)
+                    {
+                        y += Z(16);
+                        float x = cx - dotsW / 2f;
+                        for (int i = 0; i < n; i++)
+                        {
+                            bool cur = i == index;
+                            float dw = cur ? pill : dot;
+                            using (var b = new SolidBrush(cur ? color : Color.FromArgb(Palette.Dark ? 90 : 70, CardFore)))
+                            using (var p = Palette.Round(new RectangleF(x, y, dw, dot), dot / 2f))
+                                g.FillPath(b, p);
+                            x += dw + dotGap;
+                        }
+                    }
+                }
+            }
+            Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
+            Present(bmp, pos.X, pos.Y);
+        }
+    }
+
+    // =======================================================================
+    // Desktop-Auswahl beim Ziehen (Layered Window, Karte im Stil der Statusmeldung, Kacheln wie im AV-Panel)
+    // =======================================================================
+    sealed class PickerOverlay : NativeWindow, IDisposable
+    {
+        public const int None = -1, NewDesktop = -2;
+
+        List<DesktopInfo> desktops = new List<DesktopInfo>();
+        int current = -1, hover = None;
+        bool withNew, shown;
+        Rectangle bounds;                        // Bildschirmpixel (inkl. Schatten)
+        Rectangle[] tiles = new Rectangle[0];    // relativ zu bounds
+        float s = 1f;
+        int mode = DragCombo.ModeFollow;
+
+        // Maße in logischen Einheiten (96 dpi)
+        const int TileW = 132, TileH = 88, Gap = 8, Pad = 16, HeadH = 60, FootH = 38, MaxCols = 6, Shadow = 12;
+
+        public PickerOverlay()
+        {
+            var cp = new CreateParams();
+            cp.Caption = Program.Name;
+            cp.Style = unchecked((int)0x80000000);                          // WS_POPUP
+            cp.ExStyle = 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8;           // LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE | TOPMOST
+            CreateHandle(cp);
+        }
+
+        public bool IsShown { get { return shown; } }
+        public int Hover { get { return hover; } }
+
+        int S(float v) { return (int)Math.Round(v * s); }
+        // Schriftgröße in Punkt (wie in den Fenstern) → Pixel auf diesem Monitor
+        float Px(float pt) { return pt * 96f / 72f * s; }
+
+        // Aufruf im Pro-Monitor-DPI-Kontext (Dpi.EnterPerMonitor)
+        public void ShowAt(Native.POINT cursor, List<DesktopInfo> list, int currentIndex, bool showNew, int dragMode)
+        {
+            desktops = list;
+            current = currentIndex;
+            withNew = showNew;
+            mode = dragMode;
+            hover = None;
+            Palette.Refresh();
+
+            IntPtr mon = Native.MonitorFromPoint(cursor, 2);   // MONITOR_DEFAULTTONEAREST
+            var mi = new Native.MONITORINFO();
+            mi.cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO));
+            Native.GetMonitorInfo(mon, ref mi);
+            s = Dpi.ScaleOf(mon) * Settings.PickerScale;   // Größe der Auswahl (Einstellung) wirkt auf alle Maße und Schriften
+            int workW = mi.rcWork.Right - mi.rcWork.Left, workH = mi.rcWork.Bottom - mi.rcWork.Top;
+
+            int n = desktops.Count + (withNew ? 1 : 0);
+            int fit = (int)((workW * 0.9 / s - 2 * Pad - 2 * Shadow + Gap) / (TileW + Gap));
+            int cols = Math.Max(1, Math.Min(n, Math.Min(MaxCols, fit)));
+            int rows = (n + cols - 1) / cols;
+            int cardW = Math.Max(2 * Pad + cols * TileW + (cols - 1) * Gap, 460);
+            int cardH = HeadH + rows * TileH + (rows - 1) * Gap + FootH;
+
+            int w = S(cardW + 2 * Shadow), h = S(cardH + 2 * Shadow);
+            // Position (Einstellung): oben, Mitte, unten oder am Mauszeiger (knapp darunter, sonst darüber)
+            int x = mi.rcWork.Left + (workW - w) / 2, y;
+            string at = Settings.PickerPosition;
+            if (at == Settings.PickTop) y = mi.rcWork.Top + S(24);
+            else if (at == Settings.PickBottom) y = mi.rcWork.Bottom - h - S(24);
+            else if (at == Settings.PickMouse)
+            {
+                x = cursor.X - w / 2;
+                y = cursor.Y + S(28) - S(Shadow);
+                if (y + h > mi.rcWork.Bottom) y = cursor.Y - S(28) - h + S(Shadow);
+            }
+            else y = mi.rcWork.Top + (int)((workH - h) * 0.42);
+            x = Math.Max(mi.rcWork.Left, Math.Min(x, mi.rcWork.Right - w));
+            y = Math.Max(mi.rcWork.Top, Math.Min(y, mi.rcWork.Bottom - h));
+            bounds = new Rectangle(x, y, w, h);
+
+            tiles = new Rectangle[n];
+            for (int i = 0; i < n; i++)
+            {
+                int row = i / cols, col = i % cols;
+                int inRow = Math.Min(cols, n - row * cols);                 // letzte Zeile mittig
+                int rowW = inRow * TileW + (inRow - 1) * Gap;
+                int left = Shadow + (cardW - rowW) / 2;
+                tiles[i] = new Rectangle(S(left + col * (TileW + Gap)), S(Shadow + HeadH + row * (TileH + Gap)), S(TileW), S(TileH));
+            }
+
+            Render();
+            Native.ShowWindow(Handle, 4);   // SW_SHOWNOACTIVATE
+            shown = true;
+            BringToFront(IntPtr.Zero);
+        }
+
+        // ganz nach vorn (auch vor FancyZones-Zonen und andere „immer oben“-Fenster), ohne Fokus zu nehmen;
+        // below = Fenster, unter das die Auswahl gelegt wird (verkleinertes Fenster bleibt darüber)
+        public void BringToFront(IntPtr below)
+        {
+            if (!shown) return;
+            Native.SetWindowPos(Handle, below != IntPtr.Zero ? below : new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+        }
+
+        // Art wechseln (mitwechseln / hier bleiben), während die Auswahl offen ist
+        public void SetMode(int m)
+        {
+            if (!shown || m == mode) return;
+            mode = m;
+            Render();
+        }
+
+        // Mauszeiger über der Karte (ohne Schatten)?
+        public bool CardContains(Native.POINT p)
+        {
+            if (!shown) return false;
+            int sh = S(Shadow);
+            return p.X >= bounds.X + sh && p.X < bounds.Right - sh && p.Y >= bounds.Y + sh && p.Y < bounds.Bottom - sh;
+        }
+
+        public void HideOverlay()
+        {
+            if (!shown) return;
+            Native.ShowWindow(Handle, 0);
+            shown = false;
+            hover = None;
+        }
+
+        // Kachel unter dem Mauszeiger: Desktop-Nummer, NewDesktop oder None
+        public int HitTest(Native.POINT p)
+        {
+            if (!shown) return None;
+            int rx = p.X - bounds.X, ry = p.Y - bounds.Y;
+            int grow = S(Gap / 2f);
+            for (int i = 0; i < tiles.Length; i++)
+            {
+                var r = tiles[i];
+                r.Inflate(grow, grow);
+                if (r.Contains(rx, ry)) return i < desktops.Count ? i : NewDesktop;
+            }
+            return None;
+        }
+
+        public void SetHover(int value)
+        {
+            if (!shown || value == hover) return;
+            hover = value;
+            Render();
+        }
+
+        void Render()
+        {
+            int w = bounds.Width, h = bounds.Height;
+            if (w <= 0 || h <= 0) return;
+            bool dark = Palette.Dark;
+            // Farben wie Statuskarte (Fläche) und Kacheln im AV-Panel
+            Color bg = dark ? Color.FromArgb(252, 38, 38, 38) : Color.FromArgb(252, 255, 255, 255);
+            Color line = dark ? Color.FromArgb(70, 255, 255, 255) : Color.FromArgb(30, 0, 0, 0);
+            Color fore = Palette.Fore, dim = Palette.ForeDim;
+            int shadowAlpha = dark ? 10 : 6;
+            int sh = S(Shadow);
+            var card = new RectangleF(sh, sh, w - 2 * sh, h - 2 * sh);
+
+            using (var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(bmp))
+                using (var fHead = new Font("Segoe UI Semibold", Px(14f), GraphicsUnit.Pixel))
+                using (var fSub = new Font("Segoe UI", Px(9.75f), GraphicsUnit.Pixel))
+                using (var fNum = new Font("Segoe UI Semibold", Px(20f), GraphicsUnit.Pixel))
+                using (var fName = new Font("Segoe UI", Px(9.75f), GraphicsUnit.Pixel))
+                using (var center = new StringFormat())
+                using (var left = new StringFormat())
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.Clear(Color.Transparent);
+                    center.Alignment = StringAlignment.Center;
+                    center.LineAlignment = StringAlignment.Center;
+                    center.Trimming = StringTrimming.EllipsisCharacter;
+                    center.FormatFlags = StringFormatFlags.NoWrap;
+                    left.LineAlignment = StringAlignment.Center;
+                    left.Trimming = StringTrimming.EllipsisCharacter;
+                    left.FormatFlags = StringFormatFlags.NoWrap;
+
+                    // dezenter, weicher Schatten + Karte
+                    int radius = S(14);
+                    using (var sb = new SolidBrush(Color.FromArgb(shadowAlpha, 0, 0, 0)))
+                        for (int i = sh; i > 0; i -= 2)
+                            using (var p = Palette.Round(new RectangleF(card.X - i, card.Y - i + 2 * s, card.Width + i * 2, card.Height + i * 2), radius + i))
+                                g.FillPath(sb, p);
+                    using (var p = Palette.Round(new RectangleF(card.X + 0.5f, card.Y + 0.5f, card.Width - 1, card.Height - 1), radius))
+                    {
+                        using (var b = new SolidBrush(bg)) g.FillPath(b, p);
+                        using (var pen = new Pen(line, 1f)) g.DrawPath(pen, p);
+                    }
+
+                    // Kopf: Akzentfeld mit Symbol + Überschrift (wie Statuskarte, kleiner)
+                    float sq = S(32);
+                    var head = new RectangleF(card.X + S(Pad), card.Y + (S(HeadH) - sq) / 2f, sq, sq);
+                    using (var b = new SolidBrush(Palette.AppColor))
+                    using (var p = Palette.Round(head, S(6)))
+                        g.FillPath(b, p);
+                    float gsz = S(20);
+                    Glyphs.Draw(g, Glyph.Desktops, new RectangleF(head.X + (sq - gsz) / 2, head.Y + (sq - gsz) / 2, gsz, gsz), Palette.GlyphOn(Palette.AppColor));
+                    float tx = head.Right + S(12);
+                    using (var b = new SolidBrush(fore))
+                    {
+                        // Überschrift = gewählte Art (mitwechseln / auf diesem Desktop bleiben)
+                        string title = L.T(mode == DragCombo.ModeStay ? "picker.title.stay" : "picker.title.follow");
+                        g.DrawString(title, fHead, b, new RectangleF(tx, card.Y, card.Right - tx - S(Pad), S(HeadH)), left);
+                    }
+
+                    // Kacheln: Fläche/Rahmen wie AV-Kachel, Mauszeiger darüber = Akzentfläche („an“)
+                    for (int i = 0; i < tiles.Length; i++)
+                    {
+                        bool isNew = i >= desktops.Count;
+                        bool hov = hover == (isNew ? NewDesktop : i);
+                        bool cur = !isNew && i == current;
+                        var r = new RectangleF(tiles[i].X + 0.5f, tiles[i].Y + 0.5f, tiles[i].Width - 1, tiles[i].Height - 1);
+                        Color ui = Palette.AppColorUi, onUi = Palette.GlyphOn(ui);
+                        Color fill = hov ? ui : Palette.Surface;
+                        Color tf = hov ? onUi : fore;
+                        Color td = hov ? Color.FromArgb(200, onUi) : dim;
+                        using (var p = Palette.Round(r, S(6)))
+                        {
+                            using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                            if (!hov)
+                                using (var pen = new Pen(Palette.Border, 1f))
+                                {
+                                    if (isNew) pen.DashStyle = DashStyle.Dash;
+                                    g.DrawPath(pen, p);
+                                }
+                        }
+                        var numRect = new RectangleF(r.X, r.Y + S(4), r.Width, r.Height * 0.56f);
+                        var nameRect = new RectangleF(r.X + S(8), r.Y + r.Height * 0.56f, r.Width - S(16), r.Height * 0.3f);
+                        using (var bt = new SolidBrush(tf))
+                        using (var bd = new SolidBrush(td))
+                        {
+                            g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, numRect, center);
+                            g.DrawString(isNew ? L.T("picker.new") : desktops[i].Name, fName, cur ? bt : bd, nameRect, center);
+                        }
+                        // aktueller Desktop: Akzentstrich unten wie in der Taskleiste
+                        if (cur)
+                        {
+                            float bw = S(18), bh = Math.Max(3f, 3 * s);
+                            using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - S(5), bw, bh), bh / 2))
+                            using (var b = new SolidBrush(hov ? onUi : ui))
+                                g.FillPath(b, p);
+                        }
+                    }
+
+                    // Hinweis unten
+                    string foot = hover == None
+                        ? L.T(Settings.PickerTrigger == Settings.TriggerHold ? "picker.hint" : "picker.hint.esc")
+                        : hover == NewDesktop ? L.T("picker.dropNew")
+                                              : L.T("picker.dropOn", desktops[hover].Name);
+                    using (var b = new SolidBrush(dim))
+                        g.DrawString(foot, fSub, b, new RectangleF(card.X + S(Pad), card.Bottom - S(FootH), card.Width - 2 * S(Pad), S(FootH)), left);
+                }
+                Native.PushLayered(Handle, bmp, bounds.X, bounds.Y, 255);
+            }
+        }
+
+        public void Dispose() { DestroyHandle(); }
+    }
+
+    // =======================================================================
+    // Sprachen (aus AV Tray Controller): lang\*.lang, de und en eingebaut; Dateien im Ordner "lang"
+    // neben der EXE ergänzen oder überschreiben sie. Fehlt ein Text, gilt Englisch.
+    // =======================================================================
+    static class L
+    {
+        public const string Auto = "auto";
+        static Dictionary<string, string> current = new Dictionary<string, string>();
+        static Dictionary<string, string> fallback = new Dictionary<string, string>();
+        public static string Code { get; private set; }
+
+        public static string Setting
+        {
+            get { return Settings.Get("Language", Auto); }
+            set { Settings.Put("Language", value); }
+        }
+
+        public static void Init() { Load(Setting); }
+
+        public static void Load(string setting)
+        {
+            string code = setting == Auto || string.IsNullOrEmpty(setting)
+                ? CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant()
+                : setting;
+            fallback = Read("en");
+            current = Read(code);
+            if (current.Count == 0) { code = "en"; current = fallback; }
+            Code = code;
+        }
+
+        public static string T(string key)
+        {
+            string v;
+            if (current.TryGetValue(key, out v)) return v;
+            if (fallback.TryGetValue(key, out v)) return v;
+            return key;
+        }
+
+        public static string T(string key, params object[] args)
+        {
+            try { return string.Format(T(key), args); }
+            catch (FormatException) { return T(key); }
+        }
+
+        // Verfügbare Sprachen: Code → Anzeigename
+        public static List<KeyValuePair<string, string>> Available()
+        {
+            var codes = new List<string>();
+            foreach (var r in Assembly.GetExecutingAssembly().GetManifestResourceNames())
+                if (r.StartsWith("lang.") && r.EndsWith(".lang")) AddCode(codes, r.Substring(5, r.Length - 10));
+            try
+            {
+                if (Directory.Exists(LangDir))
+                    foreach (var f in Directory.GetFiles(LangDir, "*.lang"))
+                        AddCode(codes, Path.GetFileNameWithoutExtension(f));
+            }
+            catch (Exception) { }
+            var list = codes.ConvertAll(c =>
+            {
+                string name;
+                if (!Read(c).TryGetValue("language.name", out name)) name = c;
+                return new KeyValuePair<string, string>(c, name);
+            });
+            list.Sort((a, b) => string.Compare(a.Value, b.Value, StringComparison.CurrentCultureIgnoreCase));
+            return list;
+        }
+
+        static void AddCode(List<string> codes, string code)
+        {
+            code = code.ToLowerInvariant();
+            if (!codes.Contains(code)) codes.Add(code);
+        }
+
+        static string LangDir { get { return Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "lang"); } }
+
+        static Dictionary<string, string> Read(string code)
+        {
+            var d = new Dictionary<string, string>();
+            try
+            {
+                using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("lang." + code + ".lang"))
+                    if (s != null)
+                        using (var reader = new StreamReader(s, Encoding.UTF8)) Parse(reader.ReadToEnd(), d);
+            }
+            catch (Exception) { }
+            try
+            {
+                string file = Path.Combine(LangDir, code + ".lang");
+                if (File.Exists(file)) Parse(File.ReadAllText(file, Encoding.UTF8), d);
+            }
+            catch (Exception) { }
+            return d;
+        }
+
+        static void Parse(string text, Dictionary<string, string> d)
+        {
+            foreach (var raw in text.Split('\n'))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line.StartsWith("#")) continue;
+                int i = line.IndexOf('=');
+                if (i <= 0) continue;
+                d[line.Substring(0, i).Trim()] = line.Substring(i + 1).Trim().Replace("\\n", "\n");
+            }
+        }
+    }
+
+    // Einfacher Hinweis-Dialog (aus AV Tray Controller): Text oben, Button rechts unten
+    static class Dialogs
+    {
+        const int Width = 380, TextWidth = 344;
+
+        public static void Info(IWin32Window owner, string title, string text)
+        {
+            using (var f = new ModernForm
+            {
+                Text = title,
+                FormBorderStyle = FormBorderStyle.FixedSingle,
+                MinimizeBox = false,
+                MaximizeBox = false,
+                StartPosition = FormStartPosition.CenterScreen
+            })
+            {
+                var px = TextRenderer.MeasureText(text, f.Font, new Size(Dpi.S(TextWidth), 0), TextFormatFlags.WordBreak);
+                int height = Dpi.Logical(px.Height) + 4;
+                f.Controls.Add(new Label { Text = text, Location = new Point(18, 18), AutoSize = false, Size = new Size(TextWidth, height) });
+                int y = 18 + height + 14;
+                var ok = new ModernButton { Text = L.T("common.ok"), Primary = true, DialogResult = DialogResult.OK };
+                ok.Width = Math.Max(98, Dpi.Logical(TextRenderer.MeasureText(ok.Text, f.Font).Width) + 28);
+                ok.Location = new Point(Width - 16 - ok.Width, y);
+                f.Controls.Add(ok);
+                f.ClientSize = new Size(Width, y + 32 + 16);
+                f.AcceptButton = ok;
+                f.CancelButton = ok;
+                f.ShowDialog(owner);
+            }
+        }
+    }
+
+    // =======================================================================
+    // Über (Aufbau wie AboutForm im AV Tray Controller)
+    // =======================================================================
+    class AboutForm : ModernForm
+    {
+        const int W = 480, Pad = 24, IconSize = 64;   // breiter für den langen Namen
+        readonly Font titleFont, smallFont;
+        readonly Bitmap logo;
+        readonly string version, desc, copyright, license, iface;
+        int descY, descH, copyY;
+
+        public AboutForm(string variant)
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            StartPosition = FormStartPosition.CenterScreen;
+            Text = L.T("about.title");
+            titleFont = new Font("Segoe UI Semibold", 14f);
+            smallFont = new Font("Segoe UI", 9f);
+            logo = IconArt.Logo(Dpi.S(IconSize));
+            var v = Assembly.GetExecutingAssembly().GetName().Version;
+            version = L.T("about.version", v.Major + "." + v.Minor + "." + v.Build);
+            desc = L.T("about.desc", DragCombo.Text(Settings.DragFollow));
+            copyright = "© 2026 Andreas Stegmann";
+            license = L.T("about.license");
+            iface = L.T("about.interface", variant, VDSession.WindowsBuild);
+
+            int textW = W - 2 * Pad;
+            descY = Pad + IconSize + 18;
+            descH = Dpi.Logical(TextRenderer.MeasureText(desc, Font, new Size(Dpi.S(textW), 0), TextFormatFlags.WordBreak).Height);
+            copyY = descY + descH + 14;
+            int y = copyY + 3 * 20 + 22;
+
+            var ok = new ModernButton { Text = L.T("common.ok"), Primary = true, DialogResult = DialogResult.OK };
+            var lic = new ModernButton { Text = L.T("about.showLicense") };
+            foreach (var b in new[] { ok, lic })
+                b.Width = Math.Max(98, Dpi.Logical(TextRenderer.MeasureText(b.Text, Font).Width) + 32);
+            ok.Location = new Point(W - Pad - ok.Width, y);
+            lic.Location = new Point(Pad, y);
+            lic.Click += (s, e) => Dialogs.Info(this, L.T("about.licenseTitle"), LicenseText());
+            ok.Click += (s, e) => Close();
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+            Controls.Add(lic);
+            Controls.Add(ok);
+            AcceptButton = ok;
+            CancelButton = ok;
+            ClientSize = new Size(W, y + 32 + Pad);
+            Shown += (s, e) => ok.Focus();
+            MouseDown += (s, e) =>
+            {
+                if (e.Button != MouseButtons.Left) return;
+                Native.ReleaseCapture();
+                Native.SendMessage(Handle, 0xA1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
+            };
+        }
+
+        static string ResourceText(string name)
+        {
+            try
+            {
+                using (var st = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+                    if (st != null)
+                        using (var r = new StreamReader(st, Encoding.UTF8))
+                        {
+                            // Zeilenumbrüche innerhalb von Absätzen entfernen, damit der Text sauber umbricht
+                            string t = r.ReadToEnd().Replace("\r\n", "\n");
+                            var parts = t.Split(new[] { "\n\n" }, StringSplitOptions.RemoveEmptyEntries);
+                            for (int i = 0; i < parts.Length; i++) parts[i] = parts[i].Replace("\n", " ").Trim();
+                            return string.Join("\n\n", parts);
+                        }
+            }
+            catch (Exception) { }
+            return name == "LICENSE" ? "MIT License – Copyright (c) 2026 Andreas Stegmann" : null;
+        }
+
+        static string LicenseText()
+        {
+            string own = ResourceText("LICENSE"), third = ResourceText("THIRD-PARTY-NOTICES.txt");
+            return third == null ? own : own + "\n\n" + third;
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            Theme.RoundCorners(Handle);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { titleFont.Dispose(); smallFont.Dispose(); if (logo != null) logo.Dispose(); }
+            base.Dispose(disposing);
+        }
+
+        static Rectangle R(int x, int y, int w, int h) { return new Rectangle(Dpi.S(x), Dpi.S(y), Dpi.S(w), Dpi.S(h)); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            if (!Theme.IsWin11)
+                using (var pen = new Pen(Palette.Border)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            var single = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis;
+            if (logo != null) g.DrawImage(logo, Dpi.S(Pad), Dpi.S(Pad), Dpi.S(IconSize), Dpi.S(IconSize));
+            int tx = Pad + IconSize + 16;
+            TextRenderer.DrawText(g, Program.Name, titleFont, R(tx, Pad + 6, W - tx - Pad, 30), Palette.Fore, single);
+            TextRenderer.DrawText(g, version, Font, R(tx, Pad + 38, W - tx - Pad, 22), Palette.ForeDim, single);
+            TextRenderer.DrawText(g, desc, Font, R(Pad, descY, W - 2 * Pad, descH + 4), Palette.Fore, TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+            using (var pen = new Pen(Palette.Border)) g.DrawLine(pen, Dpi.S(Pad), Dpi.S(copyY - 7), Dpi.S(W - Pad), Dpi.S(copyY - 7));
+            TextRenderer.DrawText(g, copyright, smallFont, R(Pad, copyY, W - 2 * Pad, 20), Palette.ForeDim, single);
+            TextRenderer.DrawText(g, license, smallFont, R(Pad, copyY + 20, W - 2 * Pad, 20), Palette.ForeDim, single);
+            TextRenderer.DrawText(g, iface, smallFont, R(Pad, copyY + 40, W - 2 * Pad, 20), Palette.ForeDim, single);
+        }
+    }
+
+    // =======================================================================
+    // Einstellungen (Aufbau wie SettingsForm im AV Tray Controller: Reiter oben, Seiten, „Über“ und „Schließen“ unten)
+    // =======================================================================
+    class SettingsForm : ModernForm
+    {
+        const int W = 620, Col = (W - 48) / 2, Col2 = 16 + Col + 16;
+        // Spalten für „mitwechseln“ / „hier bleiben“ – auf den Seiten Ziehen und Tastenkürzel an derselben Stelle
+        const int BoxX1 = 168, BoxW = (W - 16 - BoxX1 - 8) / 2, BoxX2 = BoxX1 + BoxW + 8;
+        // Oberkante der Tabelle (Spaltenköpfe) – auf beiden Seiten gleich, darüber Platz für Einleitung bzw. Schalter
+        const int TableTop = 122;
+        readonly TrayApp app;
+        readonly Panel[] pages = new Panel[4];
+        readonly ModernButton[] tabs = new ModernButton[4];
+        readonly Font bold;
+        readonly Dictionary<string, HotkeyBox> boxes = new Dictionary<string, HotkeyBox>();
+        DragKeyBox dragFollow, dragStay;
+        Label dragFollowNote, dragStayNote;
+        public int Page { get; private set; }
+        ModernButton resetButton;
+        static readonly string[] ResetKeys = { "settings.reset.general", "settings.reset.drag", "settings.reset.keys", "settings.reset.messages" };
+
+        public SettingsForm(TrayApp app, int page)
+        {
+            this.app = app;
+            Text = L.T("settings.title");
+            FormBorderStyle = FormBorderStyle.FixedSingle;
+            MaximizeBox = false;
+            MinimizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            bold = new Font(Font.FontFamily, 10.5f, FontStyle.Bold);
+
+            // Seitenumschalter: Allgemein · Ziehen · Tastenkürzel · Meldungen
+            string[] names = { L.T("settings.tab.general"), L.T("settings.tab.drag"), L.T("settings.tab.keys"), L.T("settings.tab.messages") };
+            const int TabW = (W - 32 - 3 * 8) / 4;
+            for (int i = 0; i < 4; i++)
+            {
+                int idx = i;
+                tabs[i] = new ModernButton { Text = names[i], Location = new Point(16 + i * (TabW + 8), 16), Width = TabW };
+                tabs[i].Click += (s, e) => ShowPage(idx);
+                Controls.Add(tabs[i]);
+                pages[i] = new Panel { Location = new Point(0, 64), Width = W };
+                Controls.Add(pages[i]);
+            }
+            BuildGeneral(pages[0]);
+            BuildDrag(pages[1]);
+            BuildKeys(pages[2]);
+            BuildMessages(pages[3]);
+            int pagesH = 0;
+            foreach (var p in pages) pagesH = Math.Max(pagesH, p.Height);
+            foreach (var p in pages) p.Height = pagesH;
+
+            int bottom = 64 + pagesH;
+            var close = new ModernButton { Text = L.T("common.close"), Primary = true, Location = new Point(W - 16 - 98, bottom + 8) };
+            close.Click += (s, e) => Close();
+            Controls.Add(close);
+            // „… zurücksetzen“ für den offenen Reiter, links neben „Schließen“ (Breite nach dem längsten Text)
+            resetButton = new ModernButton { Location = new Point(0, bottom + 8) };
+            int rw = 98;
+            foreach (var k in ResetKeys) rw = Math.Max(rw, Dpi.Logical(TextRenderer.MeasureText(L.T(k), Font).Width) + 32);
+            resetButton.Width = rw;
+            resetButton.Left = close.Left - 8 - rw;
+            resetButton.Click += (s, e) => { int pg = Page; BeginInvoke((Action)(() => app.ResetPage(pg))); };   // Fenster wird neu aufgebaut: erst nach dem Klick
+            Controls.Add(resetButton);
+            var about = new ModernButton { Text = L.T("settings.about"), Location = new Point(16, bottom + 8) };
+            about.Width = Math.Max(98, Dpi.Logical(TextRenderer.MeasureText(about.Text, Font).Width) + 32);
+            about.Click += (s, e) => app.ShowAbout(this);
+            Controls.Add(about);
+            AcceptButton = close;
+            CancelButton = close;
+            ClientSize = new Size(W, bottom + 8 + 32 + 16);
+            ShowPage(page);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) bold.Dispose();
+            base.Dispose(disposing);
+        }
+
+        // ---------- Seite „Allgemein“: Sprache, Darstellung, Symbolstil, Farbe (mit „wofür“), Start ----------
+        void BuildGeneral(Panel p)
+        {
+            p.Controls.Add(Header(L.T("settings.language"), 16, 8));
+            var languages = L.Available();
+            languages.Insert(0, new KeyValuePair<string, string>(L.Auto, L.T("settings.language.auto")));
+            var language = new ModernDropDown { Location = new Point(16, 36), Width = Col };
+            string setting = L.Setting;
+            language.SetItems(languages.ConvertAll(x => x.Value), Math.Max(0, languages.FindIndex(x => x.Key == setting)));
+            p.Controls.Add(language);
+
+            p.Controls.Add(Header(L.T("settings.theme"), Col2, 8));
+            var modes = new[] { Theme.ModeSystem, Theme.ModeLight, Theme.ModeDark };
+            var theme = new ModernDropDown { Location = new Point(Col2, 36), Width = Col };
+            theme.SetItems(new[] { L.T("settings.theme.system"), L.T("settings.theme.light"), L.T("settings.theme.dark") },
+                Math.Max(0, Array.IndexOf(modes, Settings.ThemeMode)));
+            p.Controls.Add(theme);
+
+            int y = 100;
+            Separator(p, y - 12);
+            // Abschnitt „Farbe“: links die Wahl, rechts wofür (alle Vorschauen in exakt derselben Farbe)
+            p.Controls.Add(Header(L.T("settings.color"), 16, y));
+            var color = new ColorSwatches { Location = new Point(16, y + 30), Custom = Settings.ColorCustom, Value = Settings.Color };
+            p.Controls.Add(color);
+            p.Controls.Add(SubLabel(L.T("settings.color.usedFor"), Col2, y + 2));
+            var usage = new ColorUsagePreview { Location = new Point(Col2, y + 30), Size = new Size(Col, 92) };
+            p.Controls.Add(usage);
+
+            // Abschnitt „Tray-Symbol“: Stil + Vorschau auf dunkler und heller Taskleiste (Linie 18 px unter Farbfeldern/Vorschau)
+            y += 140;   // Vorschau 30 + 92, dann 18 px bis zur Linie
+            Separator(p, y - 10);
+            p.Controls.Add(Header(L.T("settings.iconStyle"), 16, y));
+            var style = new ModernDropDown { Location = new Point(16, y + 28), Width = Col };
+            style.SetItems(new[] { L.T("settings.iconStyle.windows"), L.T("settings.iconStyle.flat"), L.T("settings.iconStyle.gloss") },
+                !Settings.IconColored ? 0 : Settings.IconEffect == Settings.EffectFlat ? 1 : 2);
+            p.Controls.Add(style);
+            var tray = new TrayStripPreview { Location = new Point(Col2, y + 24), Size = new Size(Col, 64) };
+            p.Controls.Add(tray);
+            var trayNumber = new ToggleSwitch { Text = L.T("settings.tray.number"), Checked = Settings.TrayNumber, Location = new Point(16, y + 72), Width = Col };
+            p.Controls.Add(trayNumber);
+            trayNumber.CheckedChanged += (s, e) => { Settings.TrayNumber = trayNumber.Checked; app.RefreshTrayIcon(); tray.Invalidate(); };
+            y += 124;   // Schalter unter der Auswahl (bis +96), dann 18 px bis zur Linie, Überschrift 10 px darunter (wie überall)
+            Action usageInvalidate = () => { usage.Invalidate(); tray.Invalidate(); };
+            Separator(p, y - 10);
+            p.Controls.Add(Header(L.T("settings.startup"), 16, y));
+            var auto = new ToggleSwitch { Text = L.T("menu.autostart"), Checked = Settings.Autostart, Location = new Point(16, y + 30), Width = W - 32 };
+            p.Controls.Add(auto);
+            p.Height = y + 70;
+
+            language.SelectedIndexChanged += (s, e) =>
+            {
+                L.Setting = languages[language.SelectedIndex].Key;
+                BeginInvoke((Action)(() => app.LanguageChanged()));
+            };
+            theme.SelectedIndexChanged += (s, e) =>
+            {
+                Settings.ThemeMode = modes[theme.SelectedIndex];
+                Palette.Refresh();
+                foreach (Form f in Application.OpenForms)
+                {
+                    var mf = f as ModernForm;
+                    if (mf != null) mf.ApplyTheme();
+                }
+                app.RefreshTrayIcon();
+            };
+            auto.CheckedChanged += (s, e) => Settings.Autostart = auto.Checked;
+            style.SelectedIndexChanged += (s, e) =>
+            {
+                int i = style.SelectedIndex;
+                Settings.IconLook = i == 0 ? Settings.LookWindows : Settings.LookColor;
+                if (i > 0) Settings.IconEffect = i == 1 ? Settings.EffectFlat : Settings.EffectGloss;
+                app.RefreshTrayIcon();
+                usageInvalidate();
+            };
+            color.ValueChanged += (s, e) =>
+            {
+                Settings.Color = color.Value;
+                if (color.Custom != null) Settings.ColorCustom = color.Custom;
+                app.RefreshTrayIcon();
+                usageInvalidate();
+                app.PreviewMessage();
+            };
+        }
+
+        // Spaltenköpfe: einfacher Modus eine Spalte („Tastenkombination“), fortgeschritten zwei
+        // („Verschieben und mitwechseln“ / „Verschieben, hier bleiben“) – auf Ziehen und Tastenkürzel an derselben Stelle
+        Label[] ColumnHeads(Panel p, string first, int y)
+        {
+            var heads = new[]
+            {
+                new Label { Text = first, Location = new Point(16, y), AutoSize = true, Font = bold, UseMnemonic = false },
+                new Label { Location = new Point(BoxX1, y), AutoSize = true, Font = bold, UseMnemonic = false },
+                new Label { Text = L.T("settings.col.stay"), Location = new Point(BoxX2, y), AutoSize = true, Font = bold, UseMnemonic = false }
+            };
+            p.Controls.AddRange(heads);
+            return heads;
+        }
+
+        static void SetExpertHeads(Label[] heads, bool expert)
+        {
+            heads[1].Text = L.T(expert ? "settings.col.follow" : "settings.col.combo");
+            heads[2].Visible = expert;
+        }
+
+        // Kopf beider Seiten: Zeile A (Seite), B „Zwei Varianten“, C „mitwechseln“ (nur einfacher Modus) bzw. Erklärung
+        ToggleSwitch[] ModeRows(Panel p, string expertText, bool expert, bool follow, Action<bool> setExpert, Action<bool> setFollow, Action changed)
+        {
+            var exp = new ToggleSwitch { Text = expertText, Checked = expert, Location = new Point(16, 44), Width = W - 32 };
+            var fol = new ToggleSwitch { Text = L.T("settings.followTarget"), Checked = follow, Location = new Point(16, 76), Width = W - 32 };
+            var expHint = new Label { Text = L.T("settings.expert.hint"), Tag = "dim", AutoSize = false, UseMnemonic = false,
+                                      TextAlign = ContentAlignment.MiddleLeft, Location = new Point(16, 72), Size = new Size(W - 32, 32) };
+            p.Controls.AddRange(new Control[] { exp, fol, expHint });
+            Action apply = () => { fol.Visible = !exp.Checked; expHint.Visible = exp.Checked; };
+            apply();
+            exp.CheckedChanged += (s, e) => { setExpert(exp.Checked); apply(); changed(); };
+            fol.CheckedChanged += (s, e) => setFollow(fol.Checked);
+            return new[] { exp, fol };
+        }
+
+        // ---------- Seite „Ziehen“: Tasten (einfach oder zwei Varianten), Position der Auswahl, Verkleinern, Kachel ----------
+        void BuildDrag(Panel p)
+        {
+            p.Controls.Add(new Label { Text = L.T("settings.drag.intro"), Tag = "dim", AutoSize = false, UseMnemonic = false,
+                                       TextAlign = ContentAlignment.MiddleLeft, Location = new Point(16, 8), Size = new Size(W - 32, 32) });
+            Label[] heads = null;
+            ModeRows(p, L.T("settings.expert.drag"), Settings.DragExpert, Settings.FollowDrag, v => Settings.DragExpert = v, v => Settings.FollowDrag = v,
+                     () => { SetExpertHeads(heads, Settings.DragExpert); dragStay.Visible = dragStayNote.Visible = Settings.DragExpert; UpdateDragNotes(); });
+            Separator(p, TableTop - 10);
+            heads = ColumnHeads(p, L.T("settings.drag.keys"), TableTop);
+            int y = TableTop + 30;
+            p.Controls.Add(new Label { Text = L.T("settings.drag.combo"), AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft,
+                                       Location = new Point(16, y), Size = new Size(BoxX1 - 24, 32) });
+            dragFollow = new DragKeyBox { Location = new Point(BoxX1, y), Width = BoxW };
+            dragStay = new DragKeyBox { Location = new Point(BoxX2, y), Width = BoxW };
+            dragFollow.SetMask(Settings.DragFollow);
+            dragStay.SetMask(Settings.DragStay);
+            dragFollowNote = new Label { Tag = "dim", AutoSize = false, UseMnemonic = false, Location = new Point(BoxX1, y + 36), Size = new Size(BoxW, 36) };
+            dragStayNote = new Label { Tag = "dim", AutoSize = false, UseMnemonic = false, Location = new Point(BoxX2, y + 36), Size = new Size(BoxW, 36) };
+            p.Controls.AddRange(new Control[] { dragFollow, dragStay, dragFollowNote, dragStayNote });
+            SetExpertHeads(heads, Settings.DragExpert);
+            dragStay.Visible = dragStayNote.Visible = Settings.DragExpert;
+            UpdateDragNotes();
+            y = AddHint(p, L.T("settings.drag.hint"), y + 78);
+
+            y += 18;
+            Separator(p, y - 10);
+            // Abschnitt „Desktop-Auswahl“: wann sie erscheint, wie groß sie ist, wo sie steht
+            p.Controls.Add(Header(L.T("settings.picker"), 16, y));
+            p.Controls.Add(SubLabel(L.T("settings.picker.trigger"), 16, y + 30));
+            var trigger = new ModernDropDown { Location = new Point(16, y + 52), Width = Col };
+            trigger.SetItems(new[] { L.T("settings.picker.trigger.hold"), L.T("settings.picker.trigger.toggle"), L.T("settings.picker.trigger.auto") },
+                Math.Max(0, Array.IndexOf(Settings.PickerTriggers, Settings.PickerTrigger)));
+            p.Controls.Add(trigger);
+            p.Controls.Add(SubLabel(L.T("settings.picker.size"), Col2, y + 30));
+            var psize = new ModernDropDown { Location = new Point(Col2, y + 52), Width = Col };
+            psize.SetItems(new[] { L.T("settings.messages.size.s"), L.T("settings.messages.size.m"), L.T("settings.messages.size.l") },
+                Math.Max(0, Array.IndexOf(Settings.PickerSizes, Settings.PickerSize)));
+            p.Controls.Add(psize);
+            AddHint(p, L.T("settings.picker.trigger.hint." + Settings.PickerTrigger), y + 90);
+            var triggerHint = (Label)p.Controls[p.Controls.Count - 1];
+            // Erklärung wechselt mit der Auswahl: Höhe nach dem längsten der drei Texte, damit nichts springt oder abschneidet
+            int hintH = 0;
+            foreach (var t in Settings.PickerTriggers)
+                hintH = Math.Max(hintH, Dpi.Logical(TextRenderer.MeasureText(L.T("settings.picker.trigger.hint." + t), Font, new Size(Dpi.S(W - 32), 0), TextFormatFlags.WordBreak).Height) + 4);
+            triggerHint.Height = hintH;
+            int th = y + 90 + hintH;
+            trigger.SelectedIndexChanged += (s, e) =>
+            {
+                Settings.PickerTrigger = Settings.PickerTriggers[trigger.SelectedIndex];
+                triggerHint.Text = L.T("settings.picker.trigger.hint." + Settings.PickerTrigger);
+            };
+            psize.SelectedIndexChanged += (s, e) => { Settings.PickerSize = Settings.PickerSizes[psize.SelectedIndex]; app.PreviewPicker(); };
+            psize.Reselected += (s, e) => app.PreviewPicker();
+            y = th + 4;
+            p.Controls.Add(SubLabel(L.T("settings.pickerPos"), 16, y));
+            y -= 4;
+            string[] posNames = { L.T("settings.pickerPos.top"), L.T("settings.pickerPos.center"), L.T("settings.pickerPos.bottom"), L.T("settings.pickerPos.mouse") };
+            int[] posX = { 16, 136, 256, 376 }, posW = { 116, 116, 116, 180 };
+            var radios = new ModernRadio[4];
+            for (int i = 0; i < 4; i++)
+            {
+                radios[i] = new ModernRadio { Text = posNames[i], Location = new Point(posX[i], y + 26), Width = posW[i],
+                                              Checked = Settings.PickPositions[i] == Settings.PickerPosition };
+                p.Controls.Add(radios[i]);
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                int idx = i;
+                radios[i].CheckedChanged += (s, e) =>
+                {
+                    if (!radios[idx].Checked) return;
+                    for (int j = 0; j < 4; j++) if (j != idx) radios[j].Checked = false;
+                    Settings.PickerPosition = Settings.PickPositions[idx];
+                    app.PreviewPicker();
+                };
+                // Klick auf die schon gewählte Position zeigt die Vorschau nochmal (wie bei den Meldungen)
+                radios[i].Click += (s, e) => { if (Settings.PickerPosition == Settings.PickPositions[idx]) app.PreviewPicker(); };
+            }
+
+            y += 86;   // Auswahlknöpfe, dann 18 px bis zur Linie
+            Separator(p, y - 10);
+            p.Controls.Add(Header(L.T("settings.shrink"), 16, y));
+            var shrink = new ModernDropDown { Location = new Point(16, y + 28), Width = Col };
+            shrink.SetItems(new[] { L.T("settings.shrink.off"), L.T("settings.shrink.picker"), L.T("settings.shrink.tile") },
+                Math.Max(0, Array.IndexOf(Settings.ShrinkModes, Settings.ShrinkMode)));
+            p.Controls.Add(shrink);
+            // rechts daneben: Größe des verkleinerten Fensters; Erklärung darunter über die volle Breite
+            var shrinkSize = new ModernDropDown { Location = new Point(Col2, y + 28), Width = Col };
+            shrinkSize.SetItems(new[] { L.T("settings.shrink.size.xs"), L.T("settings.shrink.size.s"), L.T("settings.shrink.size.m") },
+                Math.Max(0, Array.IndexOf(Settings.ShrinkSizes, Settings.ShrinkSize)));
+            shrinkSize.Enabled = Settings.ShrinkMode != Settings.ShrinkOff;
+            p.Controls.Add(shrinkSize);
+            int hy = AddHint(p, L.T("settings.shrink.hint"), y + 68);
+            shrink.SelectedIndexChanged += (s, e) =>
+            {
+                Settings.ShrinkMode = Settings.ShrinkModes[shrink.SelectedIndex];
+                shrinkSize.Enabled = Settings.ShrinkMode != Settings.ShrinkOff;
+            };
+            shrinkSize.SelectedIndexChanged += (s, e) => Settings.ShrinkSize = Settings.ShrinkSizes[shrinkSize.SelectedIndex];
+
+            y = hy + 22;
+            Separator(p, y - 10);
+            var newTile = new ToggleSwitch { Text = L.T("settings.newTile"), Checked = Settings.ShowNewTile, Location = new Point(16, y + 6), Width = W - 32 };
+            p.Controls.Add(newTile);
+            p.Height = y + 44;
+
+            dragFollow.Changed += (s, e) => { Settings.DragFollow = dragFollow.Mask; UpdateDragNotes(); };
+            dragStay.Changed += (s, e) => { Settings.DragStay = dragStay.Mask; UpdateDragNotes(); };
+            newTile.CheckedChanged += (s, e) => Settings.ShowNewTile = newTile.Checked;
+        }
+
+        // Hinweise unter den Zieh-Tasten: bekannte Konflikte orange, sonst gedämpft „keine Konflikte bekannt“
+        void UpdateDragNotes()
+        {
+            bool expert = Settings.DragExpert;
+            SetDragNote(dragFollow, dragFollowNote, Settings.DragFollow, expert ? Settings.DragStay : 0);
+            SetDragNote(dragStay, dragStayNote, Settings.DragStay, Settings.DragFollow);
+        }
+
+        void SetDragNote(DragKeyBox box, Label note, int mask, int other)
+        {
+            string c = DragCombo.Conflict(mask, other);
+            box.Warn = c != null;
+            note.Text = mask == 0 ? L.T("settings.drag.off") : c ?? L.T("settings.drag.ok");
+            note.Tag = c != null ? "warn" : "dim";
+            note.ForeColor = c != null ? Palette.Orange : Palette.ForeDim;
+        }
+
+        // ---------- Seite „Tastenkürzel“: alle frei belegbar; einfach eine Spalte, fortgeschritten zwei ----------
+        void BuildKeys(Panel p)
+        {
+            var on = new ToggleSwitch { Text = L.T("settings.keys.use"), Checked = Settings.HotkeysEnabled, Location = new Point(16, 12), Width = W - 32 };
+            p.Controls.Add(on);
+            Label[] heads = null;
+            var stayBoxes = new List<HotkeyBox>();
+            ModeRows(p, L.T("settings.expert.keys"), Settings.KeysExpert, Settings.FollowKeys, v => Settings.KeysExpert = v, v => Settings.FollowKeys = v,
+                     () =>
+                     {
+                         SetExpertHeads(heads, Settings.KeysExpert);
+                         foreach (var b in stayBoxes) b.Visible = Settings.KeysExpert;
+                         app.ApplyHotkeys(false);
+                         UpdateTaken();
+                     });
+            Separator(p, TableTop - 10);
+            heads = ColumnHeads(p, L.T("settings.keys.header"), TableTop);
+            SetExpertHeads(heads, Settings.KeysExpert);
+            int y = TableTop + 30;
+            foreach (var a in Hotkeys.Actions)
+            {
+                if (a.Stay) continue;
+                var stay = Hotkeys.ById(a.Id + ".stay");
+                p.Controls.Add(new Label { Text = a.Label, AutoSize = false, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft,
+                                           Location = new Point(16, y), Size = new Size(BoxX1 - 24, 32) });
+                AddHotkeyBox(p, a, BoxX1, y, on.Checked);
+                var sb = AddHotkeyBox(p, stay, BoxX2, y, on.Checked);
+                sb.Visible = Settings.KeysExpert;
+                stayBoxes.Add(sb);
+                y += 36;
+            }
+            y = AddHint(p, L.T("settings.keys.hint"), y + 6);
+            p.Height = y + 12;
+            UpdateTaken();
+
+            on.CheckedChanged += (s, e) =>
+            {
+                Settings.HotkeysEnabled = on.Checked;
+                foreach (var b in boxes.Values) b.Enabled = on.Checked;
+                app.ApplyHotkeys(false);
+                UpdateTaken();
+            };
+        }
+
+        HotkeyBox AddHotkeyBox(Panel p, HotkeyAction action, int x, int y, bool enabled)
+        {
+            var box = new HotkeyBox { Location = new Point(x, y), Width = BoxW, Enabled = enabled };
+            uint m, k;
+            Hotkeys.Get(action, out m, out k);
+            box.SetKeys(m, k);
+            p.Controls.Add(box);
+            boxes[action.Id] = box;
+            box.Changed += (s, e) =>
+            {
+                // dieselbe Kombination bei einer anderen Aktion: dort entfernen
+                if (box.Vk != 0)
+                    foreach (var kv in boxes)
+                        if (kv.Key != action.Id && kv.Value.Vk == box.Vk && kv.Value.Mods == box.Mods)
+                        {
+                            kv.Value.SetKeys(0, 0);
+                            Hotkeys.Set(Hotkeys.ById(kv.Key), 0, 0);
+                        }
+                Hotkeys.Set(action, box.Mods, box.Vk);
+                app.ApplyHotkeys(false);   // meldet gleich an – Windows sagt sofort, ob die Kombination frei ist
+                UpdateTaken();
+            };
+            return box;
+        }
+
+        void UpdateTaken()
+        {
+            foreach (var kv in boxes) kv.Value.Taken = Settings.HotkeysEnabled && HotkeyWindow.Taken.Contains(kv.Key);
+        }
+
+        // Test: Tastenkürzel wurde gedrückt, während die Einstellungen vorne sind → Feld bestätigt es
+        public void HotkeyPressed(int code)
+        {
+            var a = Hotkeys.ByCode(code);
+            HotkeyBox box;
+            if (a == null || !boxes.TryGetValue(a.Id, out box)) return;
+            if (Page != 2) ShowPage(2);
+            box.Flash();
+        }
+
+        // ---------- Seite „Meldungen“: Statusmeldungen und Anzeige beim Desktop-Wechsel – gleicher Aufbau ----------
+        void BuildMessages(Panel p)
+        {
+            var msg = new ToggleSwitch { Text = L.T("settings.messages.moved"), Checked = Settings.Messages, Width = W - 32 };
+            int y = MessageBlock(p, 8, L.T("settings.messages"), msg,
+                () => Settings.MessagePosition, v => Settings.MessagePosition = v,
+                () => Settings.MessageSize, v => Settings.MessageSize = v,
+                () => Settings.MessageDuration, v => Settings.MessageDuration = v, 20,
+                app.PreviewMessage);
+            msg.CheckedChanged += (s, e) => { Settings.Messages = msg.Checked; if (msg.Checked) app.PreviewMessage(); };
+
+            // Abschnittswechsel mit Luft: Linie 18 px unter dem Positionsfeld, Überschrift 12 px darunter
+            y += 24;
+            Separator(p, y - 12);
+            var banner = new ToggleSwitch { Text = L.T("settings.switch.show"), Checked = Settings.SwitchBanner, Width = W - 32 };
+            y = MessageBlock(p, y, L.T("settings.switch"), banner,
+                () => Settings.SwitchBannerPosition, v => Settings.SwitchBannerPosition = v,
+                () => Settings.SwitchBannerSize, v => Settings.SwitchBannerSize = v,
+                () => Settings.SwitchBannerDuration, v => Settings.SwitchBannerDuration = v, 10,
+                app.PreviewBanner);
+            banner.CheckedChanged += (s, e) => { Settings.SwitchBanner = banner.Checked; if (banner.Checked) app.PreviewBanner(); };
+            y = AddHint(p, L.T("settings.switch.hint"), y + 4);
+            p.Height = y + 12;
+        }
+
+        // Überschrift, Schalter, darunter Position (3×3) links, Größe und Dauer rechts; Rückgabe: y darunter
+        int MessageBlock(Panel p, int y, string title, ToggleSwitch toggle,
+                         Func<string> getPos, Action<string> setPos, Func<string> getSize, Action<string> setSize,
+                         Func<int> getDuration, Action<int> setDuration, int durationSteps, Action preview)
+        {
+            p.Controls.Add(Header(title, 16, y));
+            toggle.Location = new Point(16, y + 32);
+            p.Controls.Add(toggle);
+            y += 68;
+            p.Controls.Add(SubLabel(L.T("settings.messages.position"), 16, y));
+            var position = new PositionPicker { Location = new Point(16, y + 22), Size = new Size(Col, 102), Value = getPos() };
+            p.Controls.Add(SubLabel(L.T("settings.messages.size"), Col2, y));
+            var size = new ModernDropDown { Location = new Point(Col2, y + 22), Width = Col };
+            size.SetItems(new[] { L.T("settings.messages.size.s"), L.T("settings.messages.size.m"), L.T("settings.messages.size.l") },
+                Math.Max(0, Array.IndexOf(Settings.MessageSizes, getSize())));
+            p.Controls.Add(SubLabel(L.T("settings.messages.duration"), Col2, y + 70));
+            var durations = new List<string>();
+            for (int i = 1; i <= durationSteps; i++) durations.Add(Seconds(i * 500));
+            var duration = new ModernDropDown { Location = new Point(Col2, y + 92), Width = Col };
+            duration.SetItems(durations, Math.Max(0, Math.Min(durationSteps - 1, getDuration() / 500 - 1)));
+            p.Controls.AddRange(new Control[] { position, size, duration });
+
+            // wie AV Tray Controller: jede Änderung zeigt die Vorschau, erneuter Klick auf die gewählte Option zeigt sie nochmal
+            position.ValueChanged += (s, e) => { setPos(position.Value); preview(); };
+            position.Reselected += (s, e) => preview();
+            size.SelectedIndexChanged += (s, e) => { setSize(Settings.MessageSizes[size.SelectedIndex]); preview(); };
+            size.Reselected += (s, e) => preview();
+            duration.SelectedIndexChanged += (s, e) => { setDuration((duration.SelectedIndex + 1) * 500); preview(); };
+            duration.Reselected += (s, e) => preview();
+            Action enable = () =>
+            {
+                foreach (Control c in new Control[] { position, size, duration }) c.Enabled = toggle.Checked;
+            };
+            toggle.CheckedChanged += (s, e) => enable();
+            enable();
+            return y + 130;
+        }
+
+        static string Seconds(int ms) { return L.T("settings.seconds", (ms / 1000.0).ToString("0.0", CultureInfo.CurrentCulture)); }
+
+        public void ShowPage(int i)
+        {
+            Page = Math.Max(0, Math.Min(3, i));
+            if (resetButton != null) { resetButton.Text = L.T(ResetKeys[Page]); resetButton.Invalidate(); }
+            for (int k = 0; k < 4; k++)
+            {
+                pages[k].Visible = k == Page;
+                tabs[k].Primary = k == Page;
+                tabs[k].Invalidate();
+            }
+            if (Page == 1) UpdateDragNotes();
+            if (Page == 2) UpdateTaken();
+        }
+
+        void Separator(Control parent, int y) { parent.Controls.Add(new SeparatorLine { Location = new Point(16, y), Width = W - 32 }); }
+
+        Label Header(string text, int x, int y) { return new Label { Text = text, Location = new Point(x, y), AutoSize = true, Font = bold }; }
+
+        static Label SubLabel(string text, int x, int y) { return new Label { Text = text, Location = new Point(x, y), AutoSize = true, UseMnemonic = false }; }
+
+        // Erklärtext neben einer Auswahl (Höhe nach Text); Rückgabe: y unter dem Text
+        int AddHintAt(Control parent, string text, int x, int y, int width)
+        {
+            int h = Dpi.Logical(TextRenderer.MeasureText(text, Font, new Size(Dpi.S(width), 0), TextFormatFlags.WordBreak).Height);
+            parent.Controls.Add(new Label { Text = text, Tag = "dim", AutoSize = false, UseMnemonic = false, Location = new Point(x, y), Size = new Size(width, h + 4) });
+            return y + h + 4;
+        }
+
+        // Erklärtext in gedämpfter Farbe über die volle Breite; Rückgabe: y unter dem Text
+        int AddHint(Control parent, string text, int y) { return AddHintAt(parent, text, 16, y, W - 32); }
+    }
+
+    // =======================================================================
+    // Verkleinern-Effekt beim Ziehen: Standbild des Fensters schrumpft und hängt am Mauszeiger,
+    // das echte Fenster ist solange unsichtbar (Deckkraft 0). Die echte Größe lässt sich während des
+    // Windows-Ziehens nicht ändern (das Ziehen setzt sie bei jeder Mausbewegung zurück).
+    // Alle Aufrufe im Pro-Monitor-DPI-Kontext (echte Pixel).
+    // =======================================================================
+    sealed class DragGhost : NativeWindow, IDisposable
+    {
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hwnd, int index);
+        [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr hwnd, int index, int value);
+        [DllImport("user32.dll")] static extern bool GetLayeredWindowAttributes(IntPtr hwnd, out uint key, out byte alpha, out uint flags);
+        [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint key, byte alpha, uint flags);
+        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Native.RECT r);
+        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Native.RECT r, int size);
+
+        const int GWL_EXSTYLE = -20, WS_EX_LAYERED = 0x80000;
+        const uint LWA_ALPHA = 0x2;
+
+        IntPtr target;
+        Bitmap snapshot;          // sichtbarer Fensterinhalt (ohne unsichtbare Ränder)
+        float grabX, grabY;       // Griffpunkt relativ zur Fenstergröße (0…1)
+        bool hidden, wasLayered, shown;
+        uint oldKey, oldFlags;
+        byte oldAlpha;
+        float scale = 1f, targetScale = 1f, fromScale = 1f;
+        DateTime animStart;
+        Bitmap frame;
+        float frameScale = -1f;
+        const double AnimMs = 160;
+
+        public DragGhost()
+        {
+            var cp = new CreateParams();
+            cp.Caption = Program.Name;
+            cp.Style = unchecked((int)0x80000000);
+            cp.ExStyle = 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8;   // LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE | TOPMOST
+            CreateHandle(cp);
+        }
+
+        public bool HasSnapshot { get { return snapshot != null; } }
+        public bool Shown { get { return shown; } }
+
+        // Standbild aufnehmen, solange das Fenster noch sichtbar ist
+        public bool Capture(IntPtr hwnd)
+        {
+            Reset();
+            target = hwnd;
+            Native.RECT wr, fr;
+            if (!GetWindowRect(hwnd, out wr)) return false;
+            if (DwmGetWindowAttribute(hwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out fr, Marshal.SizeOf(typeof(Native.RECT))) != 0) fr = wr;
+            int ww = wr.Right - wr.Left, wh = wr.Bottom - wr.Top, fw = fr.Right - fr.Left, fh = fr.Bottom - fr.Top;
+            if (ww <= 0 || wh <= 0 || fw <= 0 || fh <= 0 || fw * (long)fh > 40000000L) return false;
+            try
+            {
+                using (var full = new Bitmap(ww, wh, PixelFormat.Format32bppArgb))
+                {
+                    bool ok;
+                    using (var g = Graphics.FromImage(full))
+                    {
+                        IntPtr hdc = g.GetHdc();
+                        try { ok = PrintWindow(hwnd, hdc, 2 /* PW_RENDERFULLCONTENT */); }
+                        finally { g.ReleaseHdc(hdc); }
+                    }
+                    snapshot = new Bitmap(fw, fh, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(snapshot))
+                    {
+                        if (ok) g.DrawImage(full, new Rectangle(0, 0, fw, fh), new Rectangle(fr.Left - wr.Left, fr.Top - wr.Top, fw, fh), GraphicsUnit.Pixel);
+                        else g.CopyFromScreen(fr.Left, fr.Top, 0, 0, new Size(fw, fh));   // Ersatz: vom Bildschirm abgreifen
+                    }
+                }
+            }
+            catch (Exception) { Reset(); return false; }
+            Native.POINT c;
+            Native.GetCursorPos(out c);
+            grabX = Math.Max(0f, Math.Min(1f, (c.X - fr.Left) / (float)fw));
+            grabY = Math.Max(0f, Math.Min(1f, (c.Y - fr.Top) / (float)fh));
+            return true;
+        }
+
+        // Verkleinern einblenden (echtes Fenster unsichtbar)
+        public void Shrink()
+        {
+            if (snapshot == null || shown) return;
+            if (!HideTarget()) return;
+            IntPtr mon = Native.MonitorFromPoint(Cursor(), 2);
+            float s = Dpi.ScaleOf(mon);
+            float max = Settings.ShrinkPixels * s;
+            float fit = Math.Min(1f, max / Math.Max(snapshot.Width, snapshot.Height));
+            // einmal hochwertig auf das 1,4-Fache der Zielgröße verkleinern: die Animation rechnet dann nur noch mit
+            // kleinen Bildern (vorher Bilder in voller Fenstergröße je Schritt – ruckelte und flackerte)
+            if (fit < 0.7f)
+            {
+                float k = Math.Min(1f, fit * 1.4f);
+                var small = new Bitmap(Math.Max(1, (int)Math.Round(snapshot.Width * k)), Math.Max(1, (int)Math.Round(snapshot.Height * k)), PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(small))
+                {
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.DrawImage(snapshot, new Rectangle(0, 0, small.Width, small.Height));
+                }
+                snapshot.Dispose();
+                snapshot = small;
+                fit = Math.Min(1f, max / Math.Max(snapshot.Width, snapshot.Height));
+            }
+            targetScale = fit;
+            fromScale = Math.Min(1f, fit * 1.4f);   // kurz von etwas größer auf Zielgröße, dazu einblenden
+            scale = fromScale;
+            animStart = DateTime.Now;
+            shown = true;
+            Update(false);
+            Native.ShowWindow(Handle, 4);
+            BringToFront();
+        }
+
+        // zurück zur normalen Größe (echtes Fenster wieder sichtbar)
+        public void Unshrink()
+        {
+            if (!shown) return;
+            Native.ShowWindow(Handle, 0);
+            shown = false;
+            ShowTarget();
+        }
+
+        public void BringToFront()
+        {
+            if (shown) Native.SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0040);
+        }
+
+        static Native.POINT Cursor() { Native.POINT p; Native.GetCursorPos(out p); return p; }
+
+        // jeden Takt: Animation fortschreiben und an den Mauszeiger hängen
+        // overCard: über der Desktop-Auswahl halbdurchsichtig, damit die Kacheln darunter sichtbar bleiben
+        public void Update(bool overCard)
+        {
+            if (!shown || snapshot == null) return;
+            double t = Math.Min(1.0, (DateTime.Now - animStart).TotalMilliseconds / AnimMs);
+            double ease = 1 - Math.Pow(1 - t, 3);
+            scale = (float)(fromScale + (targetScale - fromScale) * ease);
+            int w = Math.Max(1, (int)Math.Round(snapshot.Width * scale)), h = Math.Max(1, (int)Math.Round(snapshot.Height * scale));
+            if (Math.Abs(frameScale - scale) > 0.001f || frame == null) Render(w, h);
+            var c = Cursor();
+            int pad = frame.Width - w;   // Schattenrand (rundum gleich)
+            int x = c.X - (int)Math.Round(grabX * w) - pad / 2, y = c.Y - (int)Math.Round(grabY * h) - pad / 2;
+            byte alpha = (byte)Math.Round((overCard ? 170 : 255) * Math.Min(1.0, t * 1.5));
+            Native.PushLayered(Handle, frame, x, y, alpha);
+        }
+
+        void Render(int w, int h)
+        {
+            if (frame != null) frame.Dispose();
+            frameScale = scale;
+            int sh = (int)Math.Round(10 * Math.Max(0.4f, 1 - scale) * 1.5f);   // Schatten wächst beim Schrumpfen
+            frame = new Bitmap(w + 2 * sh, h + 2 * sh, PixelFormat.Format32bppArgb);
+            using (var g = Graphics.FromImage(frame))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.InterpolationMode = scale < 0.6f ? InterpolationMode.HighQualityBicubic : InterpolationMode.Bilinear;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float radius = Math.Max(4f, 8f * (1 - scale) + 4f);
+                using (var b = new SolidBrush(Color.FromArgb(12, 0, 0, 0)))
+                    for (int i = sh; i > 0; i -= 2)
+                        using (var p = Palette.Round(new RectangleF(sh - i, sh - i + 2, w + 2 * i, h + 2 * i), radius + i))
+                            g.FillPath(b, p);
+                using (var p = Palette.Round(new RectangleF(sh, sh, w, h), radius))
+                {
+                    g.SetClip(p);
+                    g.DrawImage(snapshot, new Rectangle(sh, sh, w, h));
+                    g.ResetClip();
+                    using (var pen = new Pen(Color.FromArgb(60, 128, 128, 128), 1f)) g.DrawPath(pen, p);
+                }
+            }
+        }
+
+        bool HideTarget()
+        {
+            if (hidden) return true;
+            if (target == IntPtr.Zero || !Native.IsWindow(target)) return false;
+            int ex = GetWindowLong(target, GWL_EXSTYLE);
+            wasLayered = (ex & WS_EX_LAYERED) != 0;
+            if (wasLayered)
+            {
+                // Fenster mit eigener Per-Pixel-Transparenz (UpdateLayeredWindow) nicht anfassen
+                if (!GetLayeredWindowAttributes(target, out oldKey, out oldAlpha, out oldFlags) || oldFlags == 0) return false;
+            }
+            else if (SetWindowLong(target, GWL_EXSTYLE, ex | WS_EX_LAYERED) == 0 && (GetWindowLong(target, GWL_EXSTYLE) & WS_EX_LAYERED) == 0)
+                return false;   // z. B. Programm mit Administratorrechten
+            if (!SetLayeredWindowAttributes(target, 0, 0, LWA_ALPHA)) { ShowTarget(); return false; }
+            hidden = true;
+            return true;
+        }
+
+        void ShowTarget()
+        {
+            if (!hidden && target == IntPtr.Zero) return;
+            if (target != IntPtr.Zero && Native.IsWindow(target))
+            {
+                if (wasLayered) SetLayeredWindowAttributes(target, oldKey, oldAlpha, oldFlags);
+                else
+                {
+                    SetLayeredWindowAttributes(target, 0, 255, LWA_ALPHA);
+                    SetWindowLong(target, GWL_EXSTYLE, GetWindowLong(target, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+                }
+            }
+            hidden = false;
+        }
+
+        // Ende: Effekt weg, echtes Fenster wieder sichtbar
+        public void Reset()
+        {
+            if (shown) { Native.ShowWindow(Handle, 0); shown = false; }
+            if (hidden) ShowTarget();
+            target = IntPtr.Zero;
+            if (snapshot != null) { snapshot.Dispose(); snapshot = null; }
+            if (frame != null) { frame.Dispose(); frame = null; }
+            frameScale = -1f;
+        }
+
+        // Effekt sofort weg, das echte Fenster bleibt aber unsichtbar – es wird erst nach dem Verschieben
+        // wieder eingeblendet (RevealLater), damit es nicht kurz am alten Platz aufblitzt
+        public IntPtr DetachHidden()
+        {
+            if (shown) { Native.ShowWindow(Handle, 0); shown = false; }
+            IntPtr t = hidden ? target : IntPtr.Zero;
+            if (snapshot != null) { snapshot.Dispose(); snapshot = null; }
+            if (frame != null) { frame.Dispose(); frame = null; }
+            frameScale = -1f;
+            return t;
+        }
+
+        // nach DetachHidden: Fenster wieder einblenden
+        public void Reveal()
+        {
+            if (hidden) ShowTarget();
+            target = IntPtr.Zero;
+        }
+
+        public void Dispose()
+        {
+            Reset();
+            DestroyHandle();
+        }
+    }
+
+    // =======================================================================
+    // Globale Tastenkürzel (Nachrichtenfenster)
+    // =======================================================================
+    sealed class HotkeyWindow : NativeWindow, IDisposable
+    {
+        readonly Action<int> onHotkey;
+        readonly List<int> registered = new List<int>();
+        const uint MOD_NOREPEAT = 0x4000;
+        // Aktionen, deren Kürzel Windows abgelehnt hat (schon von einem anderen Programm belegt)
+        public static readonly HashSet<string> Taken = new HashSet<string>();
+
+        public HotkeyWindow(Action<int> callback)
+        {
+            onHotkey = callback;
+            var cp = new CreateParams();
+            cp.Parent = new IntPtr(-3);   // HWND_MESSAGE
+            CreateHandle(cp);
+        }
+
+        // Liefert die Namen der Aktionen, deren Kürzel sich nicht anmelden ließen
+        public List<string> Apply(bool enabled)
+        {
+            foreach (int id in registered) Native.UnregisterHotKey(Handle, id);
+            registered.Clear();
+            Taken.Clear();
+            var failed = new List<string>();
+            if (!enabled) return failed;
+            foreach (var a in Hotkeys.Actions)
+            {
+                if (a.Stay && !Settings.KeysExpert) continue;   // einfacher Modus: nur eine Spalte
+                uint mods, vk;
+                Hotkeys.Get(a, out mods, out vk);
+                if (vk == 0) continue;
+                // Hotkeys.Win/Alt/Ctrl/Shift entsprechen MOD_WIN/ALT/CONTROL/SHIFT
+                if (Native.RegisterHotKey(Handle, a.Code, mods | MOD_NOREPEAT, vk)) registered.Add(a.Code);
+                else { Taken.Add(a.Id); failed.Add(Hotkeys.Text(mods, vk)); }
+            }
+            return failed;
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == 0x0312) onHotkey(m.WParam.ToInt32());   // WM_HOTKEY
+            base.WndProc(ref m);
+        }
+
+        public void Dispose()
+        {
+            foreach (int id in registered) Native.UnregisterHotKey(Handle, id);
+            registered.Clear();
+            DestroyHandle();
+        }
+    }
+
+    // =======================================================================
+    // Tray-Anwendung: Ziehen beobachten, Auswahl zeigen, Fenster werfen, Desktop-Wechsel anzeigen
+    // =======================================================================
+    sealed class TrayApp : ApplicationContext
+    {
+        const uint EVENT_SYSTEM_MOVESIZESTART = 0x000A, EVENT_SYSTEM_MOVESIZEEND = 0x000B;
+
+        readonly NotifyIcon tray;
+        ContextMenuStrip menu;
+        readonly PickerOverlay overlay;
+        readonly DragGhost ghost;
+        readonly StatusCard card = new StatusCard();
+        readonly SwitchBanner banner = new SwitchBanner();
+        readonly HotkeyWindow hotkeys;
+        readonly Native.WinEventProc hookProc;   // Feld, damit der GC den Delegaten nicht einsammelt
+        readonly IntPtr hook;
+        readonly WinTimer poll, watch, previewTimer;
+        SettingsForm settings;
+        AboutForm about;
+
+        // Zustand während des Ziehens
+        IntPtr dragHwnd;
+        Native.WINDOWPLACEMENT dragPlacement;
+        bool havePlacement, cancelled;
+        int mouseUpTicks, mode, zTicks;
+        bool escSuppress;      // nach Esc erst wieder nach Loslassen aller Tasten
+        bool autoSuppress;     // „immer beim Ziehen“: nach Esc für diesen Zug keine Auswahl mehr
+        // „umschalten“: Griff vom ersten Drücken bis alles losgelassen ist (Strg → Strg + Alt wechselt die Art)
+        bool chordActive, chordChanged, chordStartShown;
+        int chordUnion;
+        // „immer beim Ziehen“: wird das Fenster bewegt (1) oder in der Größe geändert (2)? 0 = noch unklar
+        int moveKind;
+        Native.RECT dragStartRect;
+        Native.POINT dragStartCursor;
+        int releasedAt;        // seit wann keine passende Kombination mehr gedrückt ist (0 = gedrückt)
+
+        // Desktop-Wechsel erkennen (eigene, dauerhafte Sitzung; bei Fehlern neu verbinden)
+        VDSession watchSession;
+        Guid lastDesktop = Guid.Empty;
+        int watchRetryAt;
+
+        ToolStripMenuItem miNewTile, miHotkeys, miMessages, miBanner, miAutostart, miFollowDrag, miFollowKeys;
+        NoteMenuItem miDragFollow, miDragStay;
+
+        public TrayApp()
+        {
+            Settings.Migrate();
+            L.Init();
+            Palette.Refresh();
+            ToolStripManager.Renderer = new ModernRenderer();
+
+            IntPtr old = Dpi.EnterPerMonitor();
+            try { overlay = new PickerOverlay(); ghost = new DragGhost(); }
+            finally { Dpi.Leave(old); }
+
+            menu = BuildMenu();
+            tray = new NotifyIcon();
+            tray.Text = Program.ShortName;
+            tray.Icon = IconArt.Tray();
+            tray.ContextMenuStrip = menu;
+            tray.MouseClick += OnTrayClick;
+            tray.Visible = true;
+
+            hookProc = OnWinEvent;
+            hook = Native.SetWinEventHook(EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND, IntPtr.Zero, hookProc, 0, 0, 0x0002);   // OUTOFCONTEXT | SKIPOWNPROCESS
+
+            poll = new WinTimer { Interval = 15 };
+            poll.Tick += OnPoll;
+            watch = new WinTimer { Interval = 120 };
+            watch.Tick += OnWatch;
+            watch.Start();
+            previewTimer = new WinTimer { Interval = 2500 };
+            previewTimer.Tick += (s, e) => { previewTimer.Stop(); if (dragHwnd == IntPtr.Zero) overlay.HideOverlay(); };
+
+            hotkeys = new HotkeyWindow(OnHotkey);
+            ApplyHotkeys(true);
+            // während ein Tastenkürzel-Feld aufnimmt, eigene Kürzel abmelden – sonst kämen sie dort nicht an
+            HotkeyBox.RecordingChanged += OnRecordingChanged;
+
+            SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+
+            if (!Settings.FirstRunDone)
+            {
+                Settings.FirstRunDone = true;
+                Settings.Autostart = true;   // Voreinstellung: mit Windows starten (Andi, 25.12.2026)
+                card.ShowMessage(L.T("msg.running"), L.T("msg.running.sub", DragCombo.Text(Settings.DragFollow)), Palette.AppColor, Glyph.Desktops);
+            }
+        }
+
+        // ---------- Schnellmenü (Aufbau wie das kompakte Menü im AV Tray Controller) ----------
+
+        ContextMenuStrip BuildMenu()
+        {
+            var m = new ContextMenuStrip();
+            // Zieh-Tasten: Anzeige der beiden Kombinationen, Klick öffnet die Einstellungen
+            miDragFollow = new NoteMenuItem(L.T("menu.dragFollow"), "");
+            miDragStay = new NoteMenuItem(L.T("menu.dragStay"), "");
+            miDragFollow.Click += (s, e) => ShowSettings(1);
+            miDragStay.Click += (s, e) => ShowSettings(1);
+            miFollowDrag = MakeSwitch(L.T("menu.followDrag"), () => { Settings.FollowDrag = !Settings.FollowDrag; });
+            miFollowKeys = MakeSwitch(L.T("menu.followKeys"), () => { Settings.FollowKeys = !Settings.FollowKeys; });
+            miNewTile = MakeSwitch(L.T("menu.newTile"), () => { Settings.ShowNewTile = !Settings.ShowNewTile; });
+            miHotkeys = MakeSwitch(L.T("menu.hotkeys"), () => { Settings.HotkeysEnabled = !Settings.HotkeysEnabled; ApplyHotkeys(true); });
+            var editKeys = new ToolStripMenuItem(L.T("menu.editKeys"), null, (s, e) => ShowSettings(2));
+            miMessages = MakeSwitch(L.T("menu.messages"), () => { Settings.Messages = !Settings.Messages; });
+            miBanner = MakeSwitch(L.T("menu.banner"), () => { Settings.SwitchBanner = !Settings.SwitchBanner; });
+            miAutostart = MakeSwitch(L.T("menu.autostart"), () => { Settings.Autostart = !Settings.Autostart; });
+            var settingsItem = new ToolStripMenuItem(L.T("menu.settings"), null, (s, e) => ShowSettings(0));
+            var aboutItem = new ToolStripMenuItem(L.T("menu.about"), null, (s, e) => ShowAbout(null));
+            var quitItem = new ToolStripMenuItem(L.T("menu.quit"), null, (s, e) => Quit());
+
+            m.Items.AddRange(new ToolStripItem[]
+            {
+                new HeaderMenuItem(L.T("menu.drag"), null),
+                miDragFollow, miDragStay, miFollowDrag, miNewTile, new ToolStripSeparator(),
+                new HeaderMenuItem(L.T("menu.keys"), null),
+                miHotkeys, miFollowKeys, editKeys, new ToolStripSeparator(),
+                miMessages, miBanner, miAutostart, new ToolStripSeparator(),
+                settingsItem, aboutItem, quitItem
+            });
+            Theme.StyleDropDown(m);
+
+            // wie im AV Tray Controller: mit 12 px Abstand innerhalb des Arbeitsbereichs öffnen – über bzw. neben der
+            // Taskleiste und weg vom Bildschirmrand; waagerecht bleibt das Menü an der Maus (Andi, 25.12.2026)
+            m.Opened += (s, e) =>
+            {
+                var area = Screen.FromPoint(Cursor.Position).WorkingArea;
+                int gap = Dpi.S(12);
+                int x = Math.Max(area.Left + gap, Math.Min(m.Left, area.Right - m.Width - gap));
+                int y = Math.Max(area.Top + gap, Math.Min(m.Top, area.Bottom - m.Height - gap));
+                if (x != m.Left || y != m.Top) m.Location = new Point(x, y);
+            };
+            // Klick auf einen Schalter: Menü bleibt offen, erst ein Klick woanders schließt es
+            bool keepOpen = false;
+            m.ItemClicked += (s, e) => keepOpen = ModernRenderer.SwitchTag.Equals(e.ClickedItem.Tag);
+            m.Closing += (s, e) =>
+            {
+                if (keepOpen && e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true;
+                keepOpen = false;
+            };
+            m.Opening += (s, e) => { Palette.Refresh(); RefreshMenu(); };
+            return m;
+        }
+
+        ToolStripMenuItem MakeSwitch(string text, Action toggle)
+        {
+            return new ToolStripMenuItem(text, null, (s, e) =>
+            {
+                toggle();
+                RefreshMenu();
+                if (menu != null) menu.Invalidate(true);
+            })
+            {
+                Tag = ModernRenderer.SwitchTag,
+                ShortcutKeyDisplayString = ModernRenderer.SwitchSpace,
+                ShowShortcutKeys = true
+            };
+        }
+
+        // grauer Zusatz rechts (Tastenname); Platz über Geviert-Leerzeichen in der Tastenkürzel-Spalte reservieren
+        static void SetNote(NoteMenuItem item, string note)
+        {
+            item.Note = note;
+            int em = Math.Max(1, TextRenderer.MeasureText(" ", Theme.MenuFont).Width);
+            int n = Math.Max(4, TextRenderer.MeasureText(note, Theme.MenuFont).Width / em + 2);
+            item.ShortcutKeyDisplayString = new string(' ', n);
+            item.ShowShortcutKeys = true;
+        }
+
+        void RefreshMenu()
+        {
+            // einfacher Modus: eine Taste + Schalter „mitwechseln“; fortgeschritten: beide Kombinationen
+            bool dragExpert = Settings.DragExpert;
+            miDragFollow.Text = L.T(dragExpert ? "menu.dragFollow" : "menu.dragKey");
+            SetNote(miDragFollow, DragCombo.Text(Settings.DragFollow));
+            SetNote(miDragStay, DragCombo.Text(Settings.DragStay));
+            miDragStay.Available = dragExpert;
+            miFollowDrag.Available = !dragExpert;
+            miFollowDrag.Checked = Settings.FollowDrag;
+            miFollowKeys.Available = !Settings.KeysExpert;
+            miFollowKeys.Checked = Settings.FollowKeys;
+            miFollowKeys.Enabled = Settings.HotkeysEnabled;
+            miNewTile.Checked = Settings.ShowNewTile;
+            miHotkeys.Checked = Settings.HotkeysEnabled;
+            miMessages.Checked = Settings.Messages;
+            miBanner.Checked = Settings.SwitchBanner;
+            miAutostart.Checked = Settings.Autostart;
+        }
+
+        void OnTrayClick(object sender, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            // Linksklick öffnet dasselbe Menü wie Rechtsklick
+            MethodInfo show = typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (show != null) show.Invoke(tray, null);
+        }
+
+        // ---------- Fenster ----------
+
+        public void ShowSettings(int page)
+        {
+            if (settings != null && !settings.IsDisposed) { settings.ShowPage(page); settings.Activate(); return; }
+            settings = new SettingsForm(this, page);
+            settings.FormClosed += (s, e) => { var f = settings; settings = null; if (f != null) f.Dispose(); };
+            settings.Show();
+            settings.Activate();
+        }
+
+        public void ShowAbout(IWin32Window owner)
+        {
+            if (about != null && !about.IsDisposed) { about.Activate(); return; }
+            if (owner != null)
+            {
+                // aus den Einstellungen: als Dialog über dem Fenster
+                using (var f = new AboutForm(DetectVariant())) f.ShowDialog(owner);
+                return;
+            }
+            about = new AboutForm(DetectVariant());
+            about.FormClosed += (s, e) => { var f = about; about = null; if (f != null) f.Dispose(); };
+            about.Show();
+            about.Activate();
+        }
+
+        static string DetectVariant()
+        {
+            try { using (var s = VDSession.Open()) return s.VariantName; }
+            catch (Exception) { return L.T("about.notDetected"); }
+        }
+
+        // Sprache gewechselt: Menü neu aufbauen, Einstellungen auf derselben Seite neu öffnen
+        public void LanguageChanged()
+        {
+            L.Load(L.Setting);
+            var oldMenu = menu;
+            menu = BuildMenu();
+            tray.ContextMenuStrip = menu;
+            if (oldMenu != null) oldMenu.Dispose();
+            ReopenSettings();
+        }
+
+        // Einstellungen an derselben Stelle und auf derselben Seite neu aufbauen (zeigt neue Werte überall an)
+        void ReopenSettings()
+        {
+            if (settings == null || settings.IsDisposed) return;
+            int page = settings.Page;
+            var pos = settings.Location;
+            settings.Close();
+            ShowSettings(page);
+            if (settings != null) settings.Location = pos;
+        }
+
+        // Werte eines Reiters auf die Voreinstellung zurück (gespeicherte Werte entfernen). Sprache und Autostart bleiben.
+        public void ResetPage(int page)
+        {
+            string[] names;
+            switch (page)
+            {
+                case 0: names = new[] { "ThemeMode", "IconLook", "IconEffect", "Color", "ColorCustom", "TrayNumber" }; break;   // eigene Farbe wieder neutral („+“)
+                case 1: names = new[] { "DragFollow", "DragStay", "DragExpert", "FollowDrag", "PickerTrigger", "PickerSize", "PickerPosition", "ShrinkMode", "ShrinkSize", "ShowNewTile" }; break;
+                case 2:
+                    var list = new List<string> { "Hotkeys", "KeysExpert", "FollowKeys" };
+                    foreach (var a in Hotkeys.Actions) list.Add("HK." + a.Id);
+                    names = list.ToArray();
+                    break;
+                default: names = new[] { "Messages", "MessagePosition", "MessageSize", "MessageDuration",
+                                         "SwitchBanner", "SwitchBannerPosition", "SwitchBannerSize", "SwitchBannerDuration" }; break;
+            }
+            foreach (var n in names) Settings.Put(n, null);
+            Palette.Refresh();
+            foreach (Form f in Application.OpenForms)
+            {
+                var mf = f as ModernForm;
+                if (mf != null) mf.ApplyTheme();
+            }
+            RefreshTrayIcon();
+            ApplyHotkeys(false);
+            ReopenSettings();
+        }
+
+        // aktueller Desktop (0-basiert, -1 = unbekannt) – für die Nummer im Tray-Symbol und den Tooltip
+        int currentDesktop = -1;
+        string currentDesktopName;
+
+        public void RefreshTrayIcon()
+        {
+            var oldIcon = tray.Icon;
+            tray.Icon = IconArt.Tray(Settings.TrayNumber && currentDesktop >= 0 ? currentDesktop + 1 : 0);
+            string tip = currentDesktopName == null ? Program.ShortName : Program.ShortName + " – " + currentDesktopName;
+            tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
+            if (oldIcon != null) oldIcon.Dispose();
+        }
+
+        public List<string> ApplyHotkeys(bool report)
+        {
+            var failed = hotkeys.Apply(Settings.HotkeysEnabled);
+            if (report && failed.Count > 0) Warn(L.T("msg.hotkeysTaken"), string.Join(", ", failed.ToArray()));
+            return failed;
+        }
+
+        void OnRecordingChanged(bool recording)
+        {
+            if (recording) hotkeys.Apply(false);
+            else ApplyHotkeys(false);
+        }
+
+        // ---------- Vorschau aus den Einstellungen ----------
+
+        public void PreviewMessage()
+        {
+            card.ShowMessage(L.T("msg.moved", 2), null, Palette.AppColor, Glyph.Desktops);
+        }
+
+        public void PreviewBanner()
+        {
+            try
+            {
+                int current;
+                List<DesktopInfo> list;
+                using (var s = VDSession.Open()) list = s.GetDesktops(out current);
+                banner.ShowDesktop(Math.Max(0, current), list);
+            }
+            catch (Exception)
+            {
+                banner.ShowDesktop(0, null);
+            }
+        }
+
+        public void PreviewPicker()
+        {
+            if (dragHwnd != IntPtr.Zero) return;
+            List<DesktopInfo> list;
+            int current;
+            try { using (var s = VDSession.Open()) list = s.GetDesktops(out current); }
+            catch (Exception ex) { Warn(L.T("msg.noDesktops"), ex.Message); return; }
+            IntPtr old = Dpi.EnterPerMonitor();
+            try
+            {
+                Native.POINT p;
+                Native.GetCursorPos(out p);
+                overlay.ShowAt(p, list, current, Settings.ShowNewTile, DragCombo.ModeFollow);
+                overlay.BringToFront(IntPtr.Zero);
+            }
+            finally { Dpi.Leave(old); }
+            previewTimer.Stop();
+            previewTimer.Start();
+        }
+
+        // ---------- Meldungen ----------
+
+        // Hinweise immer zeigen, Erfolgsmeldungen nur, wenn eingeschaltet
+        void Warn(string text, string sub) { card.ShowMessage(text, sub, Palette.Orange, Glyph.Warning); }
+
+        void Moved(int index, List<DesktopInfo> list)
+        {
+            if (!Settings.Messages) return;
+            string plain = L.T("desktop.name", index + 1);
+            string name = list != null && index >= 0 && index < list.Count ? list[index].Name : plain;
+            card.ShowMessage(L.T("msg.moved", index + 1), name == plain ? null : name, Palette.AppColor, Glyph.Desktops);
+        }
+
+        void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
+        {
+            Palette.Refresh();
+            RefreshTrayIcon();   // Taskleiste hell/dunkel oder Akzentfarbe gewechselt
+        }
+
+        // ---------- Desktop-Wechsel erkennen ----------
+
+        void OnWatch(object sender, EventArgs e)
+        {
+            // läuft, solange die Wechsel-Anzeige oder die Desktop-Nummer im Tray gebraucht wird
+            if (!Settings.SwitchBanner && !Settings.TrayNumber) { CloseWatch(); return; }
+            if (watchSession == null)
+            {
+                if (watchRetryAt != 0 && unchecked(Environment.TickCount - watchRetryAt) < 0) return;
+                try { watchSession = VDSession.Open(); watchRetryAt = 0; }
+                catch (Exception) { watchRetryAt = Environment.TickCount + 3000; return; }
+            }
+            try
+            {
+                Guid id = watchSession.CurrentId();
+                if (id == lastDesktop) return;
+                bool first = lastDesktop == Guid.Empty;
+                lastDesktop = id;
+                int current;
+                var list = watchSession.GetDesktops(out current);
+                if (current >= 0)
+                {
+                    currentDesktop = current;
+                    currentDesktopName = list[current].Name;
+                    RefreshTrayIcon();
+                    if (!first && Settings.SwitchBanner) banner.ShowDesktop(current, list);
+                }
+            }
+            catch (Exception) { CloseWatch(); watchRetryAt = Environment.TickCount + 1000; }
+        }
+
+        void CloseWatch()
+        {
+            if (watchSession != null) { watchSession.Dispose(); watchSession = null; }
+            lastDesktop = Guid.Empty;
+        }
+
+        // ---------- Ziehen ----------
+
+        void OnWinEvent(IntPtr hWinEventHook, uint evt, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
+        {
+            if (idObject != 0 || hwnd == IntPtr.Zero) return;   // nur OBJID_WINDOW
+            if (evt == EVENT_SYSTEM_MOVESIZESTART) StartDrag(hwnd);
+            else if (evt == EVENT_SYSTEM_MOVESIZEEND && hwnd == dragHwnd) EndDrag();
+        }
+
+        void StartDrag(IntPtr hwnd)
+        {
+            previewTimer.Stop();
+            overlay.HideOverlay();
+            ResetGhost();
+            dragHwnd = hwnd;
+            cancelled = false;
+            escSuppress = false;
+            autoSuppress = false;
+            chordActive = false;
+            releasedAt = 0;
+            mouseUpTicks = 0;
+            moveKind = 0;
+            mode = DragCombo.ModeNone;
+            // Lage vor dem Ziehen merken (auch maximiert), damit das Fenster auf dem Ziel-Desktop dort wieder auftaucht
+            IntPtr old = Dpi.EnterPerMonitor();
+            try
+            {
+                dragPlacement = new Native.WINDOWPLACEMENT();
+                dragPlacement.length = Marshal.SizeOf(typeof(Native.WINDOWPLACEMENT));
+                havePlacement = Native.GetWindowPlacement(hwnd, ref dragPlacement);
+                Native.GetWindowRect(hwnd, out dragStartRect);
+                Native.GetCursorPos(out dragStartCursor);
+            }
+            finally { Dpi.Leave(old); }
+            poll.Start();
+        }
+
+        void OnPoll(object sender, EventArgs e)
+        {
+            if (dragHwnd == IntPtr.Zero) { poll.Stop(); return; }
+
+            // Wann erscheint die Auswahl? (Einstellung „Desktop-Auswahl erscheint“)
+            string trigger = Settings.PickerTrigger;
+            if (trigger == Settings.TriggerToggle) PollToggle();
+            else if (trigger == Settings.TriggerAuto) PollAuto();
+            else PollHold();
+
+            if (overlay.IsShown)
+            {
+                // Esc: abbrechen – „halten“: erst nach Loslassen der Tasten wieder; „immer“: für diesen Zug nicht mehr
+                if (Native.KeyDown(0x1B)) { overlay.HideOverlay(); ResetGhost(); cancelled = true; escSuppress = true; autoSuppress = true; }
+                else
+                {
+                    IntPtr old = Dpi.EnterPerMonitor();
+                    try
+                    {
+                        Native.POINT p;
+                        Native.GetCursorPos(out p);
+                        int hit = overlay.HitTest(p);
+                        overlay.SetHover(hit);
+                        bool overCard = overlay.CardContains(p);
+                        // Verkleinern erst über einer Kachel: über einer Kachel schrumpfen, erst außerhalb der Auswahl
+                        // wieder groß (sonst flackert es zwischen den Kacheln)
+                        if (Settings.ShrinkMode == Settings.ShrinkTile && ghost.HasSnapshot)
+                        {
+                            if (hit != PickerOverlay.None) { if (!ghost.Shown) { ghost.Shrink(); KeepOrder(); } }
+                            else if (!overCard) ghost.Unshrink();
+                        }
+                        ghost.Update(overCard);
+                        // Reihenfolge nur gelegentlich auffrischen (vor FancyZones-Zonen bleiben) – jedes Mal führte zu Flackern
+                        if (++zTicks >= 20) { zTicks = 0; KeepOrder(); }
+                    }
+                    finally { Dpi.Leave(old); }
+                }
+            }
+
+            // Sicherheitsnetz, falls das Ende-Ereignis ausbleibt: Maustaste ~1 s nicht gedrückt → abbrechen
+            if (!Native.KeyDown(SystemInformation.MouseButtonsSwapped ? 0x02 : 0x01))
+            {
+                if (++mouseUpTicks > 70) AbortDrag();
+            }
+            else mouseUpTicks = 0;
+        }
+
+        // „Taste gedrückt halten“: Auswahl nur, solange eine Kombination gedrückt ist (Andi, 25.12.2026).
+        // Es zählt die gerade gedrückte Kombination – Strg → Strg + Alt → Strg wechselt die Art hin und zurück.
+        void PollHold()
+        {
+            int m = DragCombo.Match(DragCombo.Pressed());
+            if (m == DragCombo.ModeNone)
+            {
+                if (releasedAt == 0) releasedAt = Environment.TickCount | 1;
+                if (DragCombo.Pressed() == 0) escSuppress = false;
+                // kurz warten, falls Taste und Maus fast gleichzeitig losgelassen werden (dann zählt das Ablegen)
+                if (overlay.IsShown && unchecked(Environment.TickCount - releasedAt) > 150)
+                {
+                    overlay.HideOverlay();
+                    ResetGhost();
+                }
+            }
+            else
+            {
+                releasedAt = 0;
+                if (!escSuppress)
+                {
+                    if (!overlay.IsShown) { mode = m; cancelled = false; ShowPicker(); }
+                    else if (m != mode) { mode = m; overlay.SetMode(m); }
+                }
+            }
+        }
+
+        // „Taste antippen (umschalten)“: einmal drücken = Auswahl bleibt offen, nochmal dieselbe Kombination = weg;
+        // die andere Kombination (Fortgeschritten) wechselt die Art. Entscheidend ist alles, was im Griff gedrückt war.
+        void PollToggle()
+        {
+            int pressed = DragCombo.Pressed();
+            // nach Esc erst wieder, wenn alle Tasten losgelassen wurden
+            if (escSuppress) { if (pressed == 0) { escSuppress = false; chordActive = false; } return; }
+            if (pressed == 0)
+            {
+                if (!chordActive) return;
+                chordActive = false;
+                if (chordStartShown && !chordChanged && overlay.IsShown && DragCombo.Match(chordUnion) == mode)
+                {
+                    overlay.HideOverlay();
+                    ResetGhost();
+                }
+                return;
+            }
+            if (!chordActive)
+            {
+                chordActive = true;
+                chordUnion = 0;
+                chordChanged = false;
+                chordStartShown = overlay.IsShown;
+            }
+            chordUnion |= pressed;
+            int m = DragCombo.Match(chordUnion);
+            if (m == DragCombo.ModeNone) return;
+            if (!overlay.IsShown)
+            {
+                if (chordStartShown) return;   // gerade per Esc geschlossen: erst nach Loslassen neu
+                mode = m; chordChanged = true; cancelled = false; ShowPicker();
+            }
+            else if (m != mode) { mode = m; chordChanged = true; overlay.SetMode(m); }
+        }
+
+        // „Immer beim Ziehen“: Auswahl ohne Taste, sobald das Fenster wirklich bewegt wird (nicht beim bloßen Antippen
+        // der Titelleiste, nicht beim Ändern der Größe). Fortgeschritten: gedrückte „hier bleiben“-Kombination wechselt die Art.
+        void PollAuto()
+        {
+            int m = DragCombo.Match(DragCombo.Pressed());
+            int baseMode = Settings.DragExpert ? DragCombo.ModeFollow : (Settings.FollowDrag ? DragCombo.ModeFollow : DragCombo.ModeStay);
+            int want = Settings.DragExpert && m != DragCombo.ModeNone ? m : baseMode;
+            if (overlay.IsShown)
+            {
+                if (want != mode) { mode = want; overlay.SetMode(want); }
+                return;
+            }
+            if (autoSuppress || moveKind == 2) return;
+            IntPtr old = Dpi.EnterPerMonitor();
+            try
+            {
+                Native.RECT r;
+                Native.POINT c;
+                if (!Native.GetWindowRect(dragHwnd, out r)) return;
+                Native.GetCursorPos(out c);
+                if (moveKind == 0)
+                {
+                    bool sizeChanged = (r.Right - r.Left) != (dragStartRect.Right - dragStartRect.Left) ||
+                                       (r.Bottom - r.Top) != (dragStartRect.Bottom - dragStartRect.Top);
+                    bool posChanged = r.Left != dragStartRect.Left || r.Top != dragStartRect.Top;
+                    bool wasMaximized = havePlacement && dragPlacement.showCmd == 3;   // maximiert: beim Ziehen wird es kleiner
+                    if (sizeChanged && !wasMaximized) { moveKind = 2; return; }
+                    if (posChanged || (sizeChanged && wasMaximized)) moveKind = 1;
+                    else return;
+                }
+                // erst nach einem Stück Mausweg zeigen (kein Aufploppen bei jedem kleinen Zupfen)
+                int dx = c.X - dragStartCursor.X, dy = c.Y - dragStartCursor.Y;
+                float need = 24 * Dpi.ScaleOf(Native.MonitorFromPoint(c, 2));
+                if (dx * dx + dy * dy < need * need) return;
+            }
+            finally { Dpi.Leave(old); }
+            mode = want;
+            cancelled = false;
+            ShowPicker();
+        }
+
+        // Verkleinertes Fenster ganz oben, Desktop-Auswahl direkt darunter
+        void KeepOrder()
+        {
+            if (ghost.Shown)
+            {
+                ghost.BringToFront();
+                overlay.BringToFront(ghost.Handle);
+            }
+            else overlay.BringToFront(IntPtr.Zero);
+        }
+
+        void ShowPicker()
+        {
+            List<DesktopInfo> list;
+            int current;
+            try
+            {
+                using (var s = VDSession.Open()) list = s.GetDesktops(out current);
+            }
+            catch (Exception ex)
+            {
+                Warn(L.T("msg.noDesktops"), ex.Message);
+                return;
+            }
+            IntPtr old = Dpi.EnterPerMonitor();
+            try
+            {
+                // Standbild für den Verkleinern-Effekt, solange das Fenster noch voll sichtbar ist
+                bool captured = Settings.ShrinkMode != Settings.ShrinkOff && ghost.Capture(dragHwnd);
+                Native.POINT p;
+                Native.GetCursorPos(out p);
+                overlay.ShowAt(p, list, current, Settings.ShowNewTile, mode);
+                overlay.SetHover(overlay.HitTest(p));
+                if (captured && Settings.ShrinkMode == Settings.ShrinkPicker) ghost.Shrink();
+                zTicks = 0;
+                KeepOrder();
+            }
+            finally { Dpi.Leave(old); }
+        }
+
+        void ResetGhost()
+        {
+            IntPtr old = Dpi.EnterPerMonitor();
+            try { ghost.Reset(); }
+            finally { Dpi.Leave(old); }
+        }
+
+        void AbortDrag()
+        {
+            poll.Stop();
+            dragHwnd = IntPtr.Zero;
+            overlay.HideOverlay();
+            ResetGhost();
+        }
+
+        void EndDrag()
+        {
+            poll.Stop();
+            IntPtr hwnd = dragHwnd;
+            dragHwnd = IntPtr.Zero;
+            if (!overlay.IsShown) { ResetGhost(); return; }
+
+            int target = overlay.Hover;
+            bool follow = mode == DragCombo.ModeFollow;
+            overlay.HideOverlay();
+            if (cancelled || target == PickerOverlay.None) { ResetGhost(); return; }
+
+            // Effekt weg, Fenster aber unsichtbar lassen, bis es auf dem Ziel-Desktop ist (kein Aufblitzen am alten Platz)
+            IntPtr old = Dpi.EnterPerMonitor();
+            try { ghost.DetachHidden(); }
+            finally { Dpi.Leave(old); }
+
+            Native.WINDOWPLACEMENT? placement = havePlacement ? (Native.WINDOWPLACEMENT?)dragPlacement : null;
+            // kurz warten, bis Windows (Snap) bzw. FancyZones mit dem Ablegen fertig sind
+            var t = new WinTimer { Interval = 80 };
+            t.Tick += (s, e) =>
+            {
+                t.Stop();
+                t.Dispose();
+                Drop(hwnd, target, placement, follow);
+            };
+            t.Start();
+        }
+
+        void Drop(IntPtr hwnd, int target, Native.WINDOWPLACEMENT? placement, bool follow)
+        {
+            try
+            {
+                if (!Native.IsWindow(hwnd)) return;
+                if (placement.HasValue)
+                {
+                    var wp = placement.Value;
+                    if (wp.showCmd == 1 || wp.showCmd == 5) wp.showCmd = 4;   // normal → SW_SHOWNOACTIVATE
+                    IntPtr old = Dpi.EnterPerMonitor();
+                    try { Native.SetWindowPlacement(hwnd, ref wp); }
+                    finally { Dpi.Leave(old); }
+                }
+                int index, current;
+                List<DesktopInfo> list;
+                using (var s = VDSession.Open())
+                {
+                    index = target == PickerOverlay.NewDesktop ? s.CreateDesktop() : target;
+                    s.MoveWindow(hwnd, index, follow);
+                    list = s.GetDesktops(out current);
+                }
+                RevealGhostTarget();
+                if (follow) Native.SetForegroundWindow(hwnd);
+                else Moved(index, list);
+            }
+            catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
+            finally { RevealGhostTarget(); }
+        }
+
+        void RevealGhostTarget()
+        {
+            IntPtr old = Dpi.EnterPerMonitor();
+            try { ghost.Reveal(); }
+            finally { Dpi.Leave(old); }
+        }
+
+        // ---------- Tastenkürzel ----------
+
+        static bool IsShellWindow(IntPtr hwnd)
+        {
+            string c = Native.ClassOf(hwnd);
+            return c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd";
+        }
+
+        void OnHotkey(int code)
+        {
+            IntPtr fg = Native.GetForegroundWindow();
+            if (fg == IntPtr.Zero) return;
+            IntPtr hwnd = Native.GetAncestor(fg, 2);   // GA_ROOT
+            if (hwnd == IntPtr.Zero) hwnd = fg;
+            uint pid;
+            Native.GetWindowThreadProcessId(hwnd, out pid);
+            if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id)
+            {
+                // Einstellungen vorne: Tastenkürzel nur bestätigen (Test), nichts verschieben
+                if (settings != null && !settings.IsDisposed) settings.HotkeyPressed(code);
+                return;
+            }
+            if (IsShellWindow(hwnd)) return;
+
+            bool stayCode = code >= Hotkeys.StayOffset;
+            int baseCode = stayCode ? code - Hotkeys.StayOffset : code;
+            bool follow = Settings.KeysExpert ? !stayCode : Settings.FollowKeys;
+            try
+            {
+                int target;
+                List<DesktopInfo> list;
+                using (var s = VDSession.Open())
+                {
+                    int current;
+                    list = s.GetDesktops(out current);
+                    if (baseCode == Hotkeys.CodeLeft) target = current - 1;
+                    else if (baseCode == Hotkeys.CodeRight) target = current + 1;
+                    else target = baseCode - Hotkeys.CodeDesktop1;
+                    if (target < 0 || target >= list.Count || target == current)
+                    {
+                        System.Media.SystemSounds.Beep.Play();
+                        return;
+                    }
+                    s.MoveWindow(hwnd, target, follow);
+                }
+                if (follow) Native.SetForegroundWindow(hwnd);
+                else Moved(target, list);
+            }
+            catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
+        }
+
+        // ---------- Ende ----------
+
+        void Quit()
+        {
+            poll.Stop();
+            watch.Stop();
+            previewTimer.Stop();
+            CloseWatch();
+            if (hook != IntPtr.Zero) Native.UnhookWinEvent(hook);
+            HotkeyBox.RecordingChanged -= OnRecordingChanged;
+            SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
+            if (settings != null && !settings.IsDisposed) settings.Close();
+            if (about != null && !about.IsDisposed) about.Close();
+            hotkeys.Dispose();
+            ResetGhost();
+            ghost.Dispose();
+            overlay.Dispose();
+            card.Dispose();
+            banner.Dispose();
+            tray.Visible = false;
+            tray.Dispose();
+            menu.Dispose();
+            ExitThread();
+        }
+    }
+}

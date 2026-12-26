@@ -1,0 +1,208 @@
+# Window2Desktop Tray Controller – English
+# Format: key = text   ({0}, {1} = placeholders, \n = line break)
+# New language: copy this file as <languagecode>.lang (e.g. fr.lang) and translate it.
+# Put it into a folder "lang" next to the EXE and it will be offered automatically.
+
+language.name = English
+
+common.ok = OK
+common.close = Close
+app.running = Window2Desktop Tray Controller is already running (icon in the notification area of the taskbar).
+desktop.name = Desktop {0}
+
+# ---------- Quick menu ----------
+menu.drag = Dragging
+menu.newTile = “New desktop” tile
+menu.keys = Keyboard
+menu.hotkeys = Shortcuts
+menu.messages = Status messages
+menu.autostart = Start with Windows
+menu.settings = Settings …
+menu.about = About Window2Desktop Tray Controller
+menu.quit = Quit
+
+# ---------- Key while dragging ----------
+
+# ---------- Key names ----------
+key.ctrl = Ctrl
+key.win = Win
+key.alt = Alt
+key.shift = Shift
+key.space = Space
+key.pgup = Page Up
+key.pgdn = Page Down
+key.home = Home
+key.end = End
+key.ins = Ins
+key.del = Del
+key.enter = Enter
+key.num = Num {0}
+key.none = not set
+key.press = Press keys …
+
+# ---------- Actions ----------
+hk.left = To the left
+hk.right = To the right
+hk.desktop = To desktop {0}
+
+# ---------- Desktop picker ----------
+picker.new = New desktop
+picker.hint = Drop the window over a desktop to move it. Release the key to cancel.
+picker.dropNew = Release: create a new desktop and move the window there
+picker.dropOn = Release: move window to “{0}”
+
+# ---------- Messages ----------
+msg.running = Window2Desktop Tray Controller is running
+msg.running.sub = Drag a window and hold {0}
+msg.moved = Moved to desktop {0}
+msg.moveFailed = Could not move the window
+msg.noDesktops = Could not read the desktops
+msg.hotkeysTaken = Shortcuts already in use
+
+# ---------- Positions ----------
+pos.tl = Top left
+pos.tc = Top center
+pos.tr = Top right
+pos.ml = Middle left
+pos.mc = Center of screen
+pos.mr = Middle right
+pos.bl = Bottom left
+pos.bc = Bottom center
+pos.br = Bottom right
+
+# ---------- Virtual desktops ----------
+vd.failed = {0} failed (0x{1}).
+vd.connect = Connecting to the Windows shell
+vd.views = Accessing the window list
+vd.count = Counting desktops
+vd.query = Reading desktops
+vd.current = Reading the current desktop
+vd.id = Reading the desktop ID
+vd.move = Moving the window
+vd.switch = Switching desktops
+vd.create = Creating a new desktop
+vd.unsupported = Window2Desktop Tray Controller does not know this Windows version yet (build {0}). Supported: Windows 10 (2004 or later) and Windows 11 23H2 or later.
+vd.cantMove = This window cannot be moved to another desktop.
+vd.noDesktop = Desktop {0} does not exist.
+
+# ---------- About ----------
+about.title = About Window2Desktop Tray Controller
+about.version = Version {0}
+about.desc = Throws windows onto another virtual desktop: drag a window by its title bar, hold {0} and release it over a desktop – or use a shortcut.
+about.license = MIT License · includes Fluent UI System Icons (MIT)
+about.interface = Interface: {0} · build {1}
+about.notDetected = not detected
+about.showLicense = Show license
+about.licenseTitle = Licenses
+
+# ---------- Settings ----------
+settings.title = Window2Desktop Tray Controller – Settings
+settings.tab.general = General
+settings.tab.drag = Dragging
+settings.tab.keys = Shortcuts
+settings.tab.messages = Messages
+settings.about = About …
+settings.seconds = {0} s
+
+settings.language = Language
+settings.language.auto = Same as Windows
+settings.theme = Appearance
+settings.theme.system = Same as Windows
+settings.theme.light = Light
+settings.theme.dark = Dark
+settings.startup = Startup
+settings.iconStyle = Tray icon
+settings.iconStyle.windows = Like Windows (plain)
+settings.iconStyle.flat = In the chosen color
+settings.iconStyle.gloss = In the chosen color with gloss
+settings.color = Color
+settings.color.accent = Windows accent color
+settings.color.custom = Custom color
+settings.color.more = More colors …
+
+settings.pickerPos = Position
+settings.pickerPos.top = Top
+settings.pickerPos.center = Center
+settings.pickerPos.bottom = Bottom
+settings.pickerPos.mouse = At the mouse pointer
+settings.shrink = Shrink the window while dragging
+settings.shrink.off = Off
+settings.shrink.picker = Right away when the picker appears
+settings.shrink.tile = Only over a desktop
+settings.shrink.hint = The window shrinks and sticks to the mouse pointer while the picker is open – so the desktops are easier to see.
+settings.newTile = Show “New desktop” tile
+
+settings.keys.use = Use shortcuts
+settings.keys.header = Active window
+settings.keys.hint = Click a field and press the combination – with Ctrl, Alt or Win. ✕ or Del clears, Esc cancels. Orange “!”: already in use. To test, press the shortcut here in this window – a green check shows that it arrives.
+
+settings.messages = Status messages
+settings.messages.moved = Notify when a window was moved (without switching along)
+settings.messages.position = Position
+settings.messages.size = Size
+settings.messages.size.s = Small
+settings.messages.size.m = Medium
+settings.messages.size.l = Large
+settings.messages.duration = Duration
+settings.switch = Desktop switch
+settings.switch.show = Show large on every desktop switch
+settings.switch.hint = Appears on every switch – also with Ctrl + Win + ← / → or via Task View.
+
+# ---------- 0.4: two variants for dragging/shortcuts, color ----------
+menu.dragFollow = Switch along
+menu.dragStay = Stay here
+menu.editKeys = Edit shortcuts …
+menu.banner = Show desktop switch
+mouse.right = Right mouse button
+mouse.middle = Middle mouse button
+mouse.x1 = Mouse button 4
+mouse.x2 = Mouse button 5
+drag.press = Press and release key(s) …
+drag.conflict.same = Same key as the other variant
+drag.conflict.fancyZones = Shift conflicts with FancyZones (running)
+drag.conflict.fancyZonesMaybe = Shift is also used by FancyZones (PowerToys)
+drag.conflict.language = Windows may switch the keyboard language with this
+drag.conflict.win = Win opens the Start menu when released
+picker.title.follow = Move and switch along
+picker.title.stay = Move and stay on this desktop
+settings.col.follow = Move and switch along
+settings.col.stay = Move, stay here
+settings.color.usedFor = Used for:
+settings.color.use.picker = Desktop\npicker
+settings.color.use.messages = Messages
+settings.color.use.switch = Desktop\nswitch
+settings.drag.intro = Drag a window by its title bar and hold the key(s) – the desktops appear.
+settings.drag.keys = Dragging
+settings.drag.combo = Key(s) while dragging
+settings.drag.hint = Click a field, then press and release key(s) and/or a mouse button – everything pressed together is recorded. ✕ or Del: not set.
+settings.drag.off = not set
+settings.drag.ok = No known conflicts
+settings.keys.takenTip = In use: Windows or another program already uses this combination.
+menu.dragKey = Key while dragging
+menu.followDrag = Switch along after dragging
+menu.followKeys = Switch along after shortcut
+settings.expert.keys = Advanced mode: two shortcuts per action (switch along / stay here)
+settings.expert.drag = Advanced mode: two key combinations (switch along / stay here)
+settings.expert.hint = The column decides whether you switch to the target desktop.
+settings.followTarget = Switch to the target desktop after moving
+settings.col.combo = Key combination
+settings.tray.dark = Dark taskbar
+settings.tray.light = Light taskbar
+settings.reset.general = Reset appearance
+settings.reset.drag = Reset dragging
+settings.reset.keys = Reset shortcuts
+settings.reset.messages = Reset messages
+settings.shrink.size.xs = Very small
+settings.shrink.size.s = Small
+settings.shrink.size.m = Medium
+settings.tray.number = Show the number of the current desktop
+settings.picker = Desktop picker
+settings.picker.trigger = Appears
+settings.picker.size = Size
+settings.picker.trigger.hold = While the key is held
+settings.picker.trigger.toggle = Tap the key (toggle)
+settings.picker.trigger.auto = Always while dragging (no key)
+settings.picker.trigger.hint.hold = Hold the key while dragging – releasing it hides the picker.
+settings.picker.trigger.hint.toggle = Press the key once while dragging – the picker stays open. Press it again or Esc to hide it.
+settings.picker.trigger.hint.auto = The picker appears as soon as a window is moved by its title bar (not when resizing). Esc hides it for this drag.
+picker.hint.esc = Drop the window over a desktop to move it. Esc cancels.
