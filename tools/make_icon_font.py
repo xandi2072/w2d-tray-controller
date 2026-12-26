@@ -13,7 +13,7 @@ from fontTools import subset
 from fontTools.ttLib import TTFont
 
 BASE = "https://raw.githubusercontent.com/microsoft/fluentui-system-icons/main/fonts/"
-NAMES = ["checkmark", "arrow_flow_square_multiple", "slide_multiple_arrow_right", "panel_right_contract", "desktop"]
+NAMES = ["checkmark", "arrow_flow_square_multiple", "slide_multiple_arrow_right", "panel_right_contract", "square"]
 FILLED = ["important"]   # Hinweis-Symbol ausgefüllt (Andi, 23.12.2026)
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "FluentIcons.ttf")

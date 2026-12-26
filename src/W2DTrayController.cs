@@ -727,6 +727,8 @@ namespace W2DTrayController
 
         public string VariantName { get { return variant == null ? "?" : variant.Name; } }
 
+        public int DesktopCount() { return Count(); }
+
         int Count()
         {
             int n;
@@ -2591,7 +2593,7 @@ namespace W2DTrayController
                     using (var b = new SolidBrush(dark ? Color.FromArgb(28, 28, 28) : Color.FromArgb(238, 238, 238))) g.FillPath(b, p);
                     using (var pen = new Pen(Palette.Border)) g.DrawPath(pen, p);
                 }
-                using (var bmp = IconArt.TrayBitmap(dark, size, Settings.TrayNumber ? 2 : 0))
+                using (var bmp = IconArt.TrayBitmap(dark, size, Settings.TrayNumber ? 2 : 0, true, true))
                     g.DrawImageUnscaled(bmp, (int)Math.Round(r.X + (r.Width - size) / 2f), (int)Math.Round(r.Y + (r.Height - size) / 2f));
                 TextRenderer.DrawText(g, captions[i], Font, new Rectangle(i * (stripW + gap), stripH + Dpi.S(4), stripW, Dpi.S(20)), Palette.ForeDim,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -2615,8 +2617,8 @@ namespace W2DTrayController
             "slide_multiple_arrow_right:20=EB1E,24=EB1F",
             // Kandidat aus Andis Zeichentabelle (Segoe „Pfeil in Fenster“): Fluent-UI-Gegenstück, auch in 16 px
             "panel_right_contract:16=E8C1,20=E8C2,24=E8C3,28=F0A32",
-            // Bildschirm-Rahmen für die Desktop-Nummer im Tray
-            "desktop:16=F358,20=F359,24=F35A,28=F35B,32=E487,48=F083D",
+            // Rahmen für die Desktop-Nummer im Tray (mittig ganz, Nachbarn angeschnitten)
+            "square:12=EB73,16=EB74,20=EB75,24=EB76,28=EB77,32=EB78,48=EB79",
             "important_filled:12=F4A4,16=F4A5,20=F4A6,24=F4A7,28=F0AF9,32=F0457"
         };
 
@@ -2892,24 +2894,24 @@ namespace W2DTrayController
 
         // Tray: Symbol „zwei Desktops mit Pfeil“ (Fluent), schlicht wie die Windows-Symbole oder farbig
         // Symbol als Bild: schlicht (weiß/dunkel) oder farbig (Farbe der App, einfarbig oder mit Glanz)
-        public static Bitmap TrayBitmap(bool dark, int size) { return TrayBitmap(dark, size, 0); }
+        public static Bitmap TrayBitmap(bool dark, int size) { return TrayBitmap(dark, size, 0, false, false); }
 
-        // number > 0: Bildschirm (Fluent „desktop“) mit der Nummer des aktuellen Desktops darin
-        public static Bitmap TrayBitmap(bool dark, int size, int number)
+        // number > 0: Nummer des aktuellen Desktops im Rahmen; left/right: gibt es links/rechts noch einen Desktop?
+        // Dann ragt dort der Rand eines weiteren Rahmens ins Bild – „[ 1 ] [“, „] [ 2 ] [“, „] [ 3 ]“ (Andi, 26.12.2026)
+        public static Bitmap TrayBitmap(bool dark, int size, int number, bool left, bool right)
         {
             Color fg = dark ? Color.White : Color.FromArgb(27, 27, 27);
             var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
             using (var g = Graphics.FromImage(bmp))
             {
                 g.Clear(Color.Transparent);
-                if (number > 0 && FluentIcons.DrawFit(g, "desktop", new RectangleF(0, 0, size, size), fg, true))
+                if (number > 0 && DrawNumberIcon(g, number, left, right, size, fg))
                 {
-                    DrawNumber(g, number, size, fg);
                     if (Settings.IconColored) ColorMath.Tint(bmp, dark);
                     return bmp;
                 }
-                // Symbol „zwei Desktops mit Pfeil“ (Fluent) nach seinen Umrissen auf die volle Symbolfläche, auf ganze Pixel
-                // (vorher per Schrift-Raster: bei 100 % nur ~13 statt 16 px). Ersatz: Windows-Symbol „Aktive Anwendungen“
+                // Hauptsymbol (Fluent) nach seinen Umrissen auf die volle Symbolfläche, auf ganze Pixel.
+                // Ersatz: Windows-Symbol „Aktive Anwendungen“
                 if (!FluentIcons.DrawFit(g, FluentIcons.DesktopGlyph, new RectangleF(0, 0, size, size), fg, true))
                 {
                     Bitmap seg = IconFont.Length > 0 ? GlyphBitmap("\uE7C4", IconFont, size, 0, size, fg) : null;
@@ -2921,12 +2923,36 @@ namespace W2DTrayController
             return bmp;
         }
 
-        // Zahl in die Bildschirmfläche (oberer Teil des Fluent-Bildschirms, Fuß bleibt frei); zweistellig kleiner
-        static void DrawNumber(Graphics g, int number, int size, Color fg)
+        // Rahmen (Fluent „square“) mit Zahl in der Mitte; Nachbar-Desktops als angeschnittener Rand desselben Rahmens.
+        // Der Platz für die Ränder bleibt immer frei, damit der mittlere Rahmen beim Wechseln nicht springt.
+        static bool DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
+        {
+            int sliver = Math.Max(2, (int)Math.Round(size * 0.15)), gap = Math.Max(1, (int)Math.Round(size * 0.06));
+            int side = size - 2 * (sliver + gap);
+            int y0 = (size - side) / 2;
+            var center = new RectangleF(sliver + gap, y0, side, side);
+            if (!FluentIcons.DrawFit(g, "square", center, fg, true)) return false;
+            if (left)
+            {
+                g.SetClip(new RectangleF(0, y0, sliver, side));
+                FluentIcons.DrawFit(g, "square", new RectangleF(sliver - side, y0, side, side), fg, true);
+                g.ResetClip();
+            }
+            if (right)
+            {
+                g.SetClip(new RectangleF(size - sliver, y0, sliver, side));
+                FluentIcons.DrawFit(g, "square", new RectangleF(size - sliver, y0, side, side), fg, true);
+                g.ResetClip();
+            }
+            DrawNumber(g, number, center, fg);
+            return true;
+        }
+
+        // Zahl mittig in den Rahmen; zweistellig kleiner
+        static void DrawNumber(Graphics g, int number, RectangleF area, Color fg)
         {
             string text = number.ToString(CultureInfo.InvariantCulture);
-            float screenH = size * 0.70f;
-            float px = size * (text.Length == 1 ? 0.56f : 0.46f);
+            float px = area.Height * (text.Length == 1 ? 0.66f : 0.52f);
             using (var f = new Font("Segoe UI Semibold", px, GraphicsUnit.Pixel))
             using (var path = new GraphicsPath())
             using (var b = new SolidBrush(fg))
@@ -2934,8 +2960,8 @@ namespace W2DTrayController
                 path.AddString(text, f.FontFamily, (int)FontStyle.Bold, px, new PointF(0, 0), StringFormat.GenericTypographic);
                 var bounds = path.GetBounds();
                 if (bounds.Width <= 0) return;
-                float dx = (float)Math.Round((size - bounds.Width) / 2f - bounds.X);
-                float dy = (float)Math.Round((screenH - bounds.Height) / 2f - bounds.Y + size * 0.02f);
+                float dx = (float)Math.Round(area.X + (area.Width - bounds.Width) / 2f - bounds.X);
+                float dy = (float)Math.Round(area.Y + (area.Height - bounds.Height) / 2f - bounds.Y);
                 using (var m = new Matrix()) { m.Translate(dx, dy); path.Transform(m); }
                 var mode = g.SmoothingMode;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -2944,12 +2970,12 @@ namespace W2DTrayController
             }
         }
 
-        public static Icon Tray() { return Tray(0); }
+        public static Icon Tray() { return Tray(0, false, false); }
 
-        public static Icon Tray(int number)
+        public static Icon Tray(int number, bool left, bool right)
         {
             int size = SystemInformation.SmallIconSize.Width;
-            using (var bmp = TrayBitmap(Theme.TaskbarDark, size, number))
+            using (var bmp = TrayBitmap(Theme.TaskbarDark, size, number, left, right))
             {
                 IntPtr h = CreateAlphaIcon(bmp);
                 Icon icon;
@@ -4938,13 +4964,15 @@ namespace W2DTrayController
         }
 
         // aktueller Desktop (0-basiert, -1 = unbekannt) – für die Nummer im Tray-Symbol und den Tooltip
-        int currentDesktop = -1;
+        int currentDesktop = -1, desktopCount, countTicks;
+        bool countChanged;
         string currentDesktopName;
 
         public void RefreshTrayIcon()
         {
             var oldIcon = tray.Icon;
-            tray.Icon = IconArt.Tray(Settings.TrayNumber && currentDesktop >= 0 ? currentDesktop + 1 : 0);
+            bool showNumber = Settings.TrayNumber && currentDesktop >= 0;
+            tray.Icon = IconArt.Tray(showNumber ? currentDesktop + 1 : 0, showNumber && currentDesktop > 0, showNumber && currentDesktop < desktopCount - 1);
             string tip = currentDesktopName == null ? Program.ShortName : Program.ShortName + " – " + currentDesktopName;
             tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
             if (oldIcon != null) oldIcon.Dispose();
@@ -5039,14 +5067,23 @@ namespace W2DTrayController
             try
             {
                 Guid id = watchSession.CurrentId();
-                if (id == lastDesktop) return;
-                bool first = lastDesktop == Guid.Empty;
+                // Desktop angelegt/geschlossen, ohne zu wechseln: Ränder im Tray-Symbol etwa einmal pro Sekunde nachführen
+                if (id == lastDesktop && Settings.TrayNumber && ++countTicks >= 8)
+                {
+                    countTicks = 0;
+                    if (watchSession.DesktopCount() != desktopCount) countChanged = true;
+                }
+                if (id == lastDesktop && !countChanged) return;
+                // erster Durchlauf oder nur die Anzahl hat sich geändert: kein Wechsel, also keine Wechsel-Anzeige
+                bool first = lastDesktop == Guid.Empty || id == lastDesktop;
+                countChanged = false;
                 lastDesktop = id;
                 int current;
                 var list = watchSession.GetDesktops(out current);
                 if (current >= 0)
                 {
                     currentDesktop = current;
+                    desktopCount = list.Count;
                     currentDesktopName = list[current].Name;
                     RefreshTrayIcon();
                     if (!first && Settings.SwitchBanner) banner.ShowDesktop(current, list);
