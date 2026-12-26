@@ -209,3 +209,5 @@ picker.hint.esc = Fenster über einem Desktop loslassen, um es dorthin zu versch
 settings.tray.number.off = Ohne Nummer (normales App-Symbol)
 settings.tray.number.monitor = Bildschirm mit Nummer
 settings.tray.number.tiles = Flächen mit Nachbarn
+settings.picker.size.xs = Sehr klein (Leiste)
+settings.drag.autoNoKey = Nicht nötig – die Auswahl erscheint von selbst

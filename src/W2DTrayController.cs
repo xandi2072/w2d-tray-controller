@@ -310,7 +310,7 @@ namespace W2DTrayController
             set { Put("PickerTrigger", value); }
         }
         // Größe der Desktop-Auswahl (Faktor auf Kacheln, Schrift, Abstände)
-        public static readonly string[] PickerSizes = { "s", "m", "l" };
+        public static readonly string[] PickerSizes = { "xs", "s", "m", "l" };   // xs = schmale Leiste
         public static string PickerSize
         {
             get { string v = Get("PickerSize", "m"); return Array.IndexOf(PickerSizes, v) >= 0 ? v : "m"; }
@@ -3554,8 +3554,10 @@ namespace W2DTrayController
         float s = 1f;
         int mode = DragCombo.ModeFollow;
 
-        // Maße in logischen Einheiten (96 dpi)
-        const int TileW = 132, TileH = 88, Gap = 8, Pad = 16, HeadH = 60, FootH = 38, MaxCols = 6, Shadow = 12;
+        // Maße in logischen Einheiten (96 dpi); je nach Größe „Sehr klein (Leiste)“ oder normal (ShowAt setzt sie)
+        int TileW = 132, TileH = 88, Gap = 8, Pad = 16, HeadH = 60, FootH = 38, MaxCols = 6, MinCardW = 460;
+        bool compact;
+        const int Shadow = 12;
 
         public PickerOverlay()
         {
@@ -3588,13 +3590,17 @@ namespace W2DTrayController
             mi.cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO));
             Native.GetMonitorInfo(mon, ref mi);
             s = Dpi.ScaleOf(mon) * Settings.PickerScale;   // Größe der Auswahl (Einstellung) wirkt auf alle Maße und Schriften
+            // „Sehr klein (Leiste)“: schmale Leiste ohne Überschrift, Kacheln unbeschriftet, eine Textzeile darunter (Andi, 26.12.2026)
+            compact = Settings.PickerSize == "xs";
+            if (compact) { TileW = 40; TileH = 26; Gap = 6; Pad = 10; HeadH = 10; FootH = 30; MaxCols = 12; MinCardW = 240; }
+            else { TileW = 132; TileH = 88; Gap = 8; Pad = 16; HeadH = 60; FootH = 38; MaxCols = 6; MinCardW = 460; }
             int workW = mi.rcWork.Right - mi.rcWork.Left, workH = mi.rcWork.Bottom - mi.rcWork.Top;
 
             int n = desktops.Count + (withNew ? 1 : 0);
             int fit = (int)((workW * 0.9 / s - 2 * Pad - 2 * Shadow + Gap) / (TileW + Gap));
             int cols = Math.Max(1, Math.Min(n, Math.Min(MaxCols, fit)));
             int rows = (n + cols - 1) / cols;
-            int cardW = Math.Max(2 * Pad + cols * TileW + (cols - 1) * Gap, 460);
+            int cardW = Math.Max(2 * Pad + cols * TileW + (cols - 1) * Gap, MinCardW);
             int cardH = HeadH + rows * TileH + (rows - 1) * Gap + FootH;
 
             int w = S(cardW + 2 * Shadow), h = S(cardH + 2 * Shadow);
@@ -3733,7 +3739,10 @@ namespace W2DTrayController
                         using (var pen = new Pen(line, 1f)) g.DrawPath(pen, p);
                     }
 
-                    // Kopf: Akzentfeld mit Symbol + Überschrift (wie Statuskarte, kleiner)
+                    string title = L.T(mode == DragCombo.ModeStay ? "picker.title.stay" : "picker.title.follow");
+                    // Kopf: Akzentfeld mit Symbol + Überschrift (wie Statuskarte, kleiner) – in der Leiste ohne Kopf
+                    if (!compact)
+                    {
                     float sq = S(32);
                     var head = new RectangleF(card.X + S(Pad), card.Y + (S(HeadH) - sq) / 2f, sq, sq);
                     using (var b = new SolidBrush(Palette.AppColor))
@@ -3745,8 +3754,8 @@ namespace W2DTrayController
                     using (var b = new SolidBrush(fore))
                     {
                         // Überschrift = gewählte Art (mitwechseln / auf diesem Desktop bleiben)
-                        string title = L.T(mode == DragCombo.ModeStay ? "picker.title.stay" : "picker.title.follow");
                         g.DrawString(title, fHead, b, new RectangleF(tx, card.Y, card.Right - tx - S(Pad), S(HeadH)), left);
+                    }
                     }
 
                     // Kacheln: Fläche/Rahmen wie AV-Kachel, Mauszeiger darüber = Akzentfläche („an“)
@@ -3778,22 +3787,31 @@ namespace W2DTrayController
                         using (var bt = new SolidBrush(tf))
                         using (var bd = new SolidBrush(td))
                         {
-                            g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, numRect, center);
-                            g.DrawString(isNew ? L.T("picker.new") : desktops[i].Name, fName, bd, nameRect, center);
+                            if (compact)
+                            {
+                                // Leiste: Kacheln unbeschriftet, nur „+“ für einen neuen Desktop
+                                if (isNew) g.DrawString("+", fName, bd, new Rectangle(ti.X, ti.Y, ti.Width, ti.Height), center);
+                            }
+                            else
+                            {
+                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, numRect, center);
+                                g.DrawString(isNew ? L.T("picker.new") : desktops[i].Name, fName, bd, nameRect, center);
+                            }
                         }
                         // aktueller Desktop: Akzentstrich unten wie in der Taskleiste
                         if (cur)
                         {
-                            float bw = S(18), bh = Math.Max(3f, 3 * s);
-                            using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - S(5), bw, bh), bh / 2))
+                            float bw = S(compact ? 14 : 18), bh = Math.Max(compact ? 2.5f : 3f, (compact ? 2.5f : 3f) * s);
+                            using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - S(compact ? 4 : 5), bw, bh), bh / 2))
                             using (var b = new SolidBrush(hov ? onUi : ui))
                                 g.FillPath(b, p);
                         }
                     }
 
                     // Hinweis unten
+                    // Leiste: ohne Ziel steht hier die Art (statt der Überschrift)
                     string foot = hover == None
-                        ? L.T(Settings.PickerTrigger == Settings.TriggerHold ? "picker.hint" : "picker.hint.esc")
+                        ? (compact ? title : L.T(Settings.PickerTrigger == Settings.TriggerHold ? "picker.hint" : "picker.hint.esc"))
                         : hover == NewDesktop ? L.T("picker.dropNew")
                                               : L.T("picker.dropOn", desktops[hover].Name);
                     using (var b = new SolidBrush(dim))
@@ -4303,7 +4321,7 @@ namespace W2DTrayController
             p.Controls.Add(trigger);
             p.Controls.Add(SubLabel(L.T("settings.picker.size"), Col2, y + 30));
             var psize = new ModernDropDown { Location = new Point(Col2, y + 52), Width = Col };
-            psize.SetItems(new[] { L.T("settings.messages.size.s"), L.T("settings.messages.size.m"), L.T("settings.messages.size.l") },
+            psize.SetItems(new[] { L.T("settings.picker.size.xs"), L.T("settings.messages.size.s"), L.T("settings.messages.size.m"), L.T("settings.messages.size.l") },
                 Math.Max(0, Array.IndexOf(Settings.PickerSizes, Settings.PickerSize)));
             p.Controls.Add(psize);
             AddHint(p, L.T("settings.picker.trigger.hint." + Settings.PickerTrigger), y + 90);
@@ -4318,6 +4336,7 @@ namespace W2DTrayController
             {
                 Settings.PickerTrigger = Settings.PickerTriggers[trigger.SelectedIndex];
                 triggerHint.Text = L.T("settings.picker.trigger.hint." + Settings.PickerTrigger);
+                UpdateDragNotes();   // „immer beim Ziehen“: Taste für „mitwechseln“ nicht nötig → ausgegraut
             };
             psize.SelectedIndexChanged += (s, e) => { Settings.PickerSize = Settings.PickerSizes[psize.SelectedIndex]; app.PreviewPicker(); };
             psize.Reselected += (s, e) => app.PreviewPicker();
@@ -4385,6 +4404,17 @@ namespace W2DTrayController
             bool expert = Settings.DragExpert;
             SetDragNote(dragFollow, dragFollowNote, Settings.DragFollow, expert ? Settings.DragStay : 0);
             SetDragNote(dragStay, dragStayNote, Settings.DragStay, Settings.DragFollow);
+            // „Immer beim Ziehen“: die Auswahl erscheint ohne Taste – die erste Kombination ist dann ohne Sinn (ausgegraut);
+            // „hier bleiben“ (Expertenmodus) bleibt aktiv, damit wechselt man beim Ziehen die Art
+            bool auto = Settings.PickerTrigger == Settings.TriggerAuto;
+            dragFollow.Enabled = !auto;
+            if (auto)
+            {
+                dragFollow.Warn = false;
+                dragFollowNote.Text = L.T("settings.drag.autoNoKey");
+                dragFollowNote.Tag = "dim";
+                dragFollowNote.ForeColor = Palette.ForeDim;
+            }
         }
 
         void SetDragNote(DragKeyBox box, Label note, int mask, int other)

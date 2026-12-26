@@ -209,3 +209,5 @@ picker.hint.esc = Drop the window over a desktop to move it. Esc cancels.
 settings.tray.number.off = No number (default app icon)
 settings.tray.number.monitor = Screen with number
 settings.tray.number.tiles = Tiles with neighbours
+settings.picker.size.xs = Very small (bar)
+settings.drag.autoNoKey = Not needed – the picker appears by itself

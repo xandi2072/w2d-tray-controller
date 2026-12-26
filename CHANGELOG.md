@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Desktop-Auswahl in „Sehr klein (Leiste)“: schmale Leiste, unbeschriftete Kacheln, eine Textzeile (Art bzw. Ziel)
+- „Immer beim Ziehen“: Taste für „mitwechseln“ ausgegraut (nicht nötig), „hier bleiben“ bleibt aktiv
 - Desktop-Nummer im Tray mit zwei Symbolsätzen: Satz 1 „Bildschirm“ (Rahmen mit Querstrich, Zahl darin), Satz 2 „Flächen mit Nachbarn“ (bisherige Form) – Auswahl in den Einstellungen
 - Desktop-Auswahl: Kachel des aktuellen Desktops ist kein Ziel mehr (gedämpft, Loslassen darüber = normales Ablegen statt Zurückspringen)
 - Schärfere Schrift in Desktop-Auswahl, Statusmeldung und Wechsel-Anzeige (ClearType auf voll deckender Karte)
