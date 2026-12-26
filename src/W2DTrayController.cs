@@ -319,14 +319,31 @@ namespace W2DTrayController
         // Leiste (xs) mit derselben Schrift wie „klein“ (Faktor 0,8), ihre Kacheln sind eigene Maße
         public static float PickerScale { get { string v = PickerSize; return v == "s" || v == "xs" ? 0.8f : v == "l" ? 1.25f : 1f; } }
 
-        // Position der Desktop-Auswahl
-        public const string PickTop = "top", PickCenter = "center", PickBottom = "bottom", PickMouse = "mouse";
-        public static readonly string[] PickPositions = { PickTop, PickCenter, PickBottom, PickMouse };
+        // Position der Desktop-Auswahl: 3 × 3 wie die Meldungen (tl … br) oder am Mauszeiger mit einstellbarem Abstand.
+        // Bis 0.5: "top"/"center"/"bottom"/"mouse" – wird als tc/mc/bc bzw. „am Mauszeiger“ gelesen.
         public static string PickerPosition
         {
-            get { string v = Get("PickerPosition", PickCenter); return Array.IndexOf(PickPositions, v) >= 0 ? v : PickCenter; }
+            get
+            {
+                string v = Get("PickerPosition", "mc");
+                if (Array.IndexOf(MessagePositions, v) >= 0) return v;
+                return v == "top" ? "tc" : v == "bottom" ? "bc" : "mc";
+            }
             set { Put("PickerPosition", value); }
         }
+        public static bool PickerAtMouse
+        {
+            get { string v = Get("PickerAtMouse", null); return v == null ? Get("PickerPosition", "") == "mouse" : v == "1"; }
+            set { PutBool("PickerAtMouse", value); }
+        }
+        public static readonly string[] PickerDistances = { "s", "m", "l", "xl" };
+        public static string PickerDistance
+        {
+            get { string v = Get("PickerDistance", "m"); return Array.IndexOf(PickerDistances, v) >= 0 ? v : "m"; }
+            set { Put("PickerDistance", value); }
+        }
+        // Abstand zwischen Mauszeiger und Auswahl (logische Pixel); nie 0 – sonst läge die Auswahl unter dem Zeiger
+        public static int PickerDistancePixels { get { string v = PickerDistance; return v == "s" ? 16 : v == "l" ? 64 : v == "xl" ? 120 : 32; } }
 
         // Fenster beim Ziehen verkleinern: aus / solange die Taste gedrückt ist ("picker") / erst über einer Desktop-Kachel
         public const string ShrinkOff = "off", ShrinkPicker = "picker", ShrinkTile = "tile";
@@ -3653,18 +3670,23 @@ namespace W2DTrayController
             int cardH = HeadH + rows * TileH + (rows - 1) * Gap + FootH;
 
             int w = S(cardW + 2 * Shadow), h = S(cardH + 2 * Shadow);
-            // Position (Einstellung): oben, Mitte, unten oder am Mauszeiger (knapp darunter, sonst darüber)
-            int x = mi.rcWork.Left + (workW - w) / 2, y;
-            string at = Settings.PickerPosition;
-            if (at == Settings.PickTop) y = mi.rcWork.Top + S(24);
-            else if (at == Settings.PickBottom) y = mi.rcWork.Bottom - h - S(24);
-            else if (at == Settings.PickMouse)
+            // Position (Einstellung): am Mauszeiger (mit Abstand darunter, sonst darüber) oder eine der neun Stellen
+            // wie bei den Meldungen; Rand 24 px (Schatten zählt nicht), Mitte optisch etwas über der Mitte
+            int x, y;
+            if (Settings.PickerAtMouse)
             {
+                int dist = S(Settings.PickerDistancePixels);
                 x = cursor.X - w / 2;
-                y = cursor.Y + S(28) - S(Shadow);
-                if (y + h > mi.rcWork.Bottom) y = cursor.Y - S(28) - h + S(Shadow);
+                y = cursor.Y + dist - S(Shadow);
+                if (y + h > mi.rcWork.Bottom) y = cursor.Y - dist - h + S(Shadow);
             }
-            else y = mi.rcWork.Top + (int)((workH - h) * 0.42);
+            else
+            {
+                string at = Settings.PickerPosition;
+                int margin = S(24) - S(Shadow);
+                x = at[1] == 'l' ? mi.rcWork.Left + margin : at[1] == 'r' ? mi.rcWork.Right - w - margin : mi.rcWork.Left + (workW - w) / 2;
+                y = at[0] == 't' ? mi.rcWork.Top + margin : at[0] == 'b' ? mi.rcWork.Bottom - h - margin : mi.rcWork.Top + (int)((workH - h) * 0.42);
+            }
             x = Math.Max(mi.rcWork.Left, Math.Min(x, mi.rcWork.Right - w));
             y = Math.Max(mi.rcWork.Top, Math.Min(y, mi.rcWork.Bottom - h));
             bounds = new Rectangle(x, y, w, h);
@@ -3818,8 +3840,8 @@ namespace W2DTrayController
                         // Andi 26.12. (Vorschlag A): Ziel-Kacheln „aktiv“ = Rahmen 1 px in der App-Farbe, Fläche mit wenig
                         // App-Farbe (hell 8 %, dunkel 13 %, sonst kaum sichtbar); unter der Maus voll in der App-Farbe.
                         // Aktueller Desktop (kein Ziel): vertiefte graue Fläche ohne Rahmen, blasse Schrift – hell wie dunkel.
-                        // „Neuer Desktop“ bleibt neutral mit gestricheltem Rahmen.
-                        bool target = !hov && !cur && !isNew;
+                        // „Neuer Desktop“ ist auch ein Ziel und sieht genauso aus (Andi 26.12.).
+                        bool target = !hov && !cur;
                         Color paleText = dark ? Color.FromArgb(120, 120, 120) : Color.FromArgb(150, 150, 150);
                         Color curFill = dark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(240, 240, 240);
                         Color fill = hov ? ui : cur ? curFill : target ? Palette.Mix(bg, ui, dark ? 0.13f : 0.08f) : Palette.Surface;
@@ -3830,10 +3852,7 @@ namespace W2DTrayController
                             using (var b = new SolidBrush(fill)) g.FillPath(b, p);
                             if (!hov && !cur)
                                 using (var pen = new Pen(target ? (dark ? ui : Palette.Mix(bg, ui, 0.9f)) : Palette.Border, 1f))
-                                {
-                                    if (isNew) pen.DashStyle = DashStyle.Dash;
                                     g.DrawPath(pen, p);
-                                }
                         }
                         // Textfelder auf ganzen Pixeln (die Kachel selbst liegt für scharfe Rahmen auf x,5) – sonst wird die Schrift weich
                         var ti = tiles[i];
@@ -3845,16 +3864,16 @@ namespace W2DTrayController
                             if (compact)
                             {
                                 // Leiste: Desktop-Nummer mittig (Andi: wieder rein), etwas über der Mitte wegen des Strichs; Name nur unten im Hinweis
-                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, new Rectangle(ti.X, ti.Y - S(2), ti.Width, ti.Height), center);
+                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, bt, new Rectangle(ti.X, ti.Y - S(2), ti.Width, ti.Height), center);
                             }
                             else if (Settings.PickerSize == "s")
                             {
                                 // „Klein“: nur die Zahl, ohne Namen darunter (Andi) – mittig in der Kachel
-                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, new Rectangle(ti.X, ti.Y, ti.Width, ti.Height), center);
+                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, bt, new Rectangle(ti.X, ti.Y, ti.Width, ti.Height), center);
                             }
                             else
                             {
-                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, isNew ? bd : bt, numRect, center);
+                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, bt, numRect, center);
                                 g.DrawString(isNew ? L.T("picker.new") : desktops[i].Name, fName, bd, nameRect, center);
                             }
                         }
@@ -4374,30 +4393,22 @@ namespace W2DTrayController
                 hintH = Math.Max(hintH, Dpi.Logical(TextRenderer.MeasureText(L.T("settings.picker.trigger.hint." + t), Font, new Size(Dpi.S(W - 32), 0), TextFormatFlags.WordBreak).Height) + 4);
             triggerHint.Height = hintH;
             y = y + 90 + hintH + 4;
+            // Position links als 3 × 3 wie bei den Meldungen, rechts „Am Mauszeiger“ mit Abstand (Andi 26.12.)
             p.Controls.Add(SubLabel(L.T("settings.pickerPos"), 16, y));
-            y -= 4;
-            string[] posNames = { L.T("settings.pickerPos.top"), L.T("settings.pickerPos.center"), L.T("settings.pickerPos.bottom"), L.T("settings.pickerPos.mouse") };
-            int[] posX = { 16, 136, 256, 376 }, posW = { 116, 116, 116, 180 };
-            var radios = new ModernRadio[4];
-            for (int i = 0; i < 4; i++)
-            {
-                radios[i] = new ModernRadio { Text = posNames[i], Location = new Point(posX[i], y + 26), Width = posW[i],
-                                              Checked = Settings.PickPositions[i] == Settings.PickerPosition };
-                p.Controls.Add(radios[i]);
-            }
-            for (int i = 0; i < 4; i++)
-            {
-                int idx = i;
-                radios[i].CheckedChanged += (s, e) =>
-                {
-                    if (!radios[idx].Checked) return;
-                    for (int j = 0; j < 4; j++) if (j != idx) radios[j].Checked = false;
-                    Settings.PickerPosition = Settings.PickPositions[idx];
-                    app.PreviewPicker();
-                };
-                // Klick auf die schon gewählte Position zeigt die Vorschau nochmal (wie bei den Meldungen)
-                radios[i].Click += (s, e) => { if (Settings.PickerPosition == Settings.PickPositions[idx]) app.PreviewPicker(); };
-            }
+            var ppos = new PositionPicker { Location = new Point(16, y + 22), Size = new Size(Col, 102), Value = Settings.PickerPosition };
+            var atMouse = new ToggleSwitch { Text = L.T("settings.pickerPos.mouse"), Checked = Settings.PickerAtMouse, Location = new Point(Col2, y + 26), Width = Col };
+            p.Controls.Add(SubLabel(L.T("settings.pickerPos.distance"), Col2, y + 70));
+            var dist = new ModernDropDown { Location = new Point(Col2, y + 92), Width = Col };
+            dist.SetItems(new[] { L.T("settings.pickerPos.distance.s"), L.T("settings.pickerPos.distance.m"), L.T("settings.pickerPos.distance.l"), L.T("settings.pickerPos.distance.xl") },
+                Math.Max(0, Array.IndexOf(Settings.PickerDistances, Settings.PickerDistance)));
+            p.Controls.AddRange(new Control[] { ppos, atMouse, dist });
+            Action posEnable = () => { ppos.Enabled = !atMouse.Checked; dist.Enabled = atMouse.Checked; };
+            posEnable();
+            ppos.ValueChanged += (s, e) => { Settings.PickerPosition = ppos.Value; app.PreviewPicker(); };
+            ppos.Reselected += (s, e) => app.PreviewPicker();
+            atMouse.CheckedChanged += (s, e) => { Settings.PickerAtMouse = atMouse.Checked; posEnable(); app.PreviewPicker(); };
+            dist.SelectedIndexChanged += (s, e) => { Settings.PickerDistance = Settings.PickerDistances[dist.SelectedIndex]; app.PreviewPicker(); };
+            dist.Reselected += (s, e) => app.PreviewPicker();
             trigger.SelectedIndexChanged += (s, e) =>
             {
                 Settings.PickerTrigger = Settings.PickerTriggers[trigger.SelectedIndex];
@@ -4408,7 +4419,7 @@ namespace W2DTrayController
             psize.Reselected += (s, e) => app.PreviewPicker();
 
             // ===== 2. Tasten beim Ziehen: Expertenmodus, „mitwechseln“, Tabelle mit Konflikt-Hinweisen =====
-            y += 86;   // Auswahlknöpfe, dann 18 px bis zur Linie
+            y += 152;   // Positionsfeld bis +124, dann 18 px bis zur Linie, Überschrift 10 px darunter
             Separator(p, y - 10);
             p.Controls.Add(Header(L.T("settings.drag.section"), 16, y));
             Label[] heads = null;
@@ -5230,7 +5241,7 @@ namespace W2DTrayController
             switch (page)
             {
                 case 0: names = new[] { "ThemeMode", "IconLook", "IconEffect", "Color", "ColorCustom", "TrayNumber", "TrayNumberStyle" }; break;   // eigene Farbe wieder neutral („+“)
-                case 1: names = new[] { "DragFollow", "DragStay", "DragExpert", "FollowDrag", "PickerTrigger", "PickerSize", "PickerPosition", "ShrinkMode", "ShrinkSize", "ShowNewTile" }; break;
+                case 1: names = new[] { "DragFollow", "DragStay", "DragExpert", "FollowDrag", "PickerTrigger", "PickerSize", "PickerPosition", "PickerAtMouse", "PickerDistance", "ShrinkMode", "ShrinkSize", "ShowNewTile" }; break;
                 case 2:
                     var list = new List<string> { "Hotkeys", "KeysExpert", "FollowKeys" };
                     foreach (var a in Hotkeys.Actions) list.Add("HK." + a.Id);

@@ -1,6 +1,12 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Position der Desktop-Auswahl: 3 × 3-Feld wie bei den Meldungen oder „Am Mauszeiger“ mit Abstand (nah / mittel / weit / sehr weit); bisherige Einstellung wird übernommen
+- Desktop-Auswahl: Ziel-Kacheln (auch „Neuer Desktop“) mit Rahmen in der App-Farbe und leichter Füllung; aktueller Desktop vertieft grau, Strich in der App-Farbe
+- „Sehr klein (Leiste)“: mehr Rand, größere Kacheln, Desktop-Nummer in der Kachel
+- Tray-Nummer: neuer Satz „Bildschirm mit Nummer (invers)“ (ausgefüllt, Zahl ausgestanzt)
+- Tray-Symbol bei kleinen Größen ungestreckt aus der passenden Fluent-Variante, auf ganzen Pixeln (scharfe 1-px-Linien)
+- Einstellungen „Ziehen“ in drei Blöcken (Desktop-Auswahl / Tasten beim Ziehen / Fenster beim Ziehen), Abstände auf allen Reitern einheitlich
 - Desktop-Auswahl in „Sehr klein (Leiste)“: schmale Leiste, unbeschriftete Kacheln, eine Textzeile (Art bzw. Ziel)
 - „Immer beim Ziehen“: Taste für „mitwechseln“ ausgegraut (nicht nötig), „hier bleiben“ bleibt aktiv
 - Desktop-Nummer im Tray mit zwei Symbolsätzen: Satz 1 „Bildschirm“ (Rahmen mit Querstrich, Zahl darin), Satz 2 „Flächen mit Nachbarn“ (bisherige Form) – Auswahl in den Einstellungen

@@ -121,10 +121,12 @@ settings.color.custom = Eigene Farbe
 settings.color.more = Weitere Farben …
 
 settings.pickerPos = Position
-settings.pickerPos.top = Oben
-settings.pickerPos.center = Mitte
-settings.pickerPos.bottom = Unten
 settings.pickerPos.mouse = Am Mauszeiger
+settings.pickerPos.distance = Abstand zur Maus
+settings.pickerPos.distance.s = Nah
+settings.pickerPos.distance.m = Mittel
+settings.pickerPos.distance.l = Weit
+settings.pickerPos.distance.xl = Sehr weit
 settings.shrink = Fenster beim Ziehen verkleinern
 settings.shrink.off = Aus
 settings.shrink.picker = Sofort, wenn die Auswahl erscheint

@@ -121,10 +121,12 @@ settings.color.custom = Custom color
 settings.color.more = More colors …
 
 settings.pickerPos = Position
-settings.pickerPos.top = Top
-settings.pickerPos.center = Center
-settings.pickerPos.bottom = Bottom
 settings.pickerPos.mouse = At the mouse pointer
+settings.pickerPos.distance = Distance from pointer
+settings.pickerPos.distance.s = Close
+settings.pickerPos.distance.m = Medium
+settings.pickerPos.distance.l = Far
+settings.pickerPos.distance.xl = Very far
 settings.shrink = Shrink the window while dragging
 settings.shrink.off = Off
 settings.shrink.picker = Right away when the picker appears
