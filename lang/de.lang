@@ -220,3 +220,4 @@ menu.expert = Expertenmodus
 menu.noKey = ohne Taste
 menu.trigger.auto = Immer beim Ziehen
 settings.messages.size.xs = Sehr klein
+settings.tray.number.offInv = Ohne Nummer (App-Symbol invers)

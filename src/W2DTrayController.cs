@@ -435,8 +435,9 @@ namespace W2DTrayController
 
         // Tray-Symbol zeigt die Nummer des aktuellen Desktops (Bildschirm mit Zahl)
         // Desktop-Nummer im Tray-Symbol: aus / Satz 1 „Bildschirm“ (Rahmen mit Strich) / Satz 2 „Flächen“ (mit Nachbarn)
-        public const string NumberOff = "off", NumberMonitor = "monitor", NumberMonitorInv = "monitorInv", NumberTiles = "tiles";
-        public static readonly string[] TrayNumberStyles = { NumberOff, NumberMonitor, NumberMonitorInv, NumberTiles };
+        // offInv: App-Symbol invers ohne Nummer (Andi 26.12.)
+        public const string NumberOff = "off", NumberOffInv = "offInv", NumberMonitor = "monitor", NumberMonitorInv = "monitorInv", NumberTiles = "tiles";
+        public static readonly string[] TrayNumberStyles = { NumberOff, NumberOffInv, NumberMonitor, NumberMonitorInv, NumberTiles };
         public static string TrayNumberStyle
         {
             get
@@ -447,7 +448,7 @@ namespace W2DTrayController
             }
             set { Put("TrayNumberStyle", value); Put("TrayNumber", null); }
         }
-        public static bool TrayNumber { get { return TrayNumberStyle != NumberOff; } }
+        public static bool TrayNumber { get { string v = TrayNumberStyle; return v != NumberOff && v != NumberOffInv; } }
 
         public static bool FirstRunDone { get { return GetBool("FirstRunDone", false); } set { PutBool("FirstRunDone", value); } }
 
@@ -2750,7 +2751,7 @@ namespace W2DTrayController
         {
             ch = null;
             SortedDictionary<int, int> sizes;
-            if (map == null || !map.TryGetValue(name, out sizes)) return 0;
+            if (map == null || !map.TryGetValue(BaseName(name), out sizes)) return 0;
             int best = -1, code = 0;
             foreach (var kv in sizes) { if (kv.Key <= px + 0.5f || best < 0) { best = kv.Key; code = kv.Value; } }
             ch = char.ConvertFromUtf32(code);
@@ -2761,11 +2762,17 @@ namespace W2DTrayController
         // Symbol nach seinen tatsächlichen Umrissen in das Rechteck r einpassen (Seitenverhältnis bleibt, mittig).
         // Die Glyphen füllen ihr Schrift-Raster nur zu gut 80 % – für Tray und Logo soll das Symbol die Fläche nutzen.
         // snap: Lage auf ganze Pixel (kleine Größen wirken sonst zusätzlich weich).
-        // Hauptsymbol „Pfeil in Fenster“: Pfeil 1 Rasterpixel nach links (Andi 26.12.: saß im linken Feld zu weit rechts,
-        // lieber etwas zu weit links). Der Pfeil ist die kleinste Teilform der Glyphe; Maße vor dem Skalieren = Raster-px.
+        // Hauptsymbol „Pfeil in Fenster“: Pfeil mittig ins linke Feld, im Zweifel nach links (Andi 26.12.: saß zu weit
+        // rechts). Der Pfeil ist die kleinste Teilform der Glyphe; Maße vor dem Skalieren = Raster-px.
+        // Inversvariante des Hauptsymbols (Andi 26.12.): Name mit diesem Zusatz – ganze Fläche gefüllt, Pfeil und Trennstrich
+        // ausgespart. Aus den Umrissen der Glyphe selbst gebaut (Fluents eigene „filled“-Variante füllt nur das rechte Feld).
+        public const string DesktopGlyphInv = DesktopGlyph + "|inv";
+        static string BaseName(string name) { int i = name.IndexOf('|'); return i < 0 ? name : name.Substring(0, i); }
+
         static void Adjust(string name, GraphicsPath path)
         {
-            if (name != DesktopGlyph) return;
+            if (BaseName(name) != DesktopGlyph) return;
+            bool inv = name == DesktopGlyphInv;
             var figs = new List<GraphicsPath>();
             using (var it = new GraphicsPathIterator(path))
             {
@@ -2782,8 +2789,34 @@ namespace W2DTrayController
                 var b = figs[i].GetBounds();
                 if (b.Width * b.Height < min) { min = b.Width * b.Height; arrow = i; }
             }
-            using (var m = new Matrix()) { m.Translate(-1f, 0f); figs[arrow].Transform(m); }
+            // größte Teilform = Außenkontur, die übrigen (ohne Pfeil) = linkes/rechtes Feld
+            int outer = 0;
+            float max = 0;
+            for (int i = 0; i < figs.Count; i++) { var b = figs[i].GetBounds(); if (b.Width * b.Height > max) { max = b.Width * b.Height; outer = i; } }
+            var holes = new List<RectangleF>();
+            for (int i = 0; i < figs.Count; i++) if (i != outer && i != arrow) holes.Add(figs[i].GetBounds());
+            holes.Sort((p1, p2) => p1.X.CompareTo(p2.X));
+            // Verschiebung je Variante: Pfeil mittig ins linke Feld, im Zweifel ganzer Rasterpixel nach links
+            // (Variante 20: Pfeil 0,7 px rechts der Mitte → 1 px nach links; Variante 16 sitzt schon mittig → bleibt)
+            if (holes.Count > 0)
+            {
+                var ab = figs[arrow].GetBounds();
+                float d = (holes[0].Left + holes[0].Width / 2f) - (ab.Left + ab.Width / 2f);
+                float shift = d < -0.25f ? (float)Math.Floor(d) : (float)Math.Round(d);
+                if (shift != 0) using (var m = new Matrix()) { m.Translate(shift, 0f); figs[arrow].Transform(m); }
+            }
             path.Reset();
+            if (inv && holes.Count >= 2)
+            {
+                // Trennstrich zwischen den Feldern
+                var l = holes[0]; var r = holes[holes.Count - 1];
+                path.FillMode = FillMode.Alternate;
+                path.AddPath(figs[outer], false);
+                path.AddPath(figs[arrow], false);   // innerhalb der Außenkontur → ausgespart
+                path.AddRectangle(new RectangleF(l.Right, Math.Min(l.Top, r.Top), r.Left - l.Right, Math.Max(l.Bottom, r.Bottom) - Math.Min(l.Top, r.Top)));
+                foreach (var f in figs) f.Dispose();
+                return;
+            }
             foreach (var f in figs) { path.AddPath(f, false); f.Dispose(); }
         }
 
@@ -2828,7 +2861,7 @@ namespace W2DTrayController
         static bool DrawNative(Graphics g, string name, RectangleF r, Color c)
         {
             SortedDictionary<int, int> sizes;
-            if (map == null || !map.TryGetValue(name, out sizes)) return false;
+            if (map == null || !map.TryGetValue(BaseName(name), out sizes)) return false;
             GraphicsPath best = null;
             RectangleF bb = RectangleF.Empty;
             int bestK = 0;
@@ -3110,7 +3143,8 @@ namespace W2DTrayController
             {
                 // Hauptsymbol (Fluent) nach seinen Umrissen auf die volle Symbolfläche, auf ganze Pixel.
                 // Ersatz: Windows-Symbol „Aktive Anwendungen“
-                if (!FluentIcons.DrawFit(g, FluentIcons.DesktopGlyph, new RectangleF(0, 0, size, size), fg, true))
+                string glyphName = Settings.TrayNumberStyle == Settings.NumberOffInv ? FluentIcons.DesktopGlyphInv : FluentIcons.DesktopGlyph;
+                if (!FluentIcons.DrawFit(g, glyphName, new RectangleF(0, 0, size, size), fg, true))
                 {
                     Bitmap seg = IconFont.Length > 0 ? GlyphBitmap("\uE7C4", IconFont, size, 0, size, fg) : null;
                     if (seg != null) using (seg) g.DrawImageUnscaled(seg, 0, 0);
@@ -4600,7 +4634,7 @@ namespace W2DTrayController
             // Desktop-Nummer im Symbol: aus / Satz 1 (Bildschirm) / Satz 2 (Flächen mit Nachbarn)
             p.Controls.Add(SubLabel(L.T("settings.tray.number"), 16, y + 94));
             var trayNumber = new ModernDropDown { Location = new Point(16, y + 116), Width = Col };
-            trayNumber.SetItems(new[] { L.T("settings.tray.number.off"), L.T("settings.tray.number.monitor"), L.T("settings.tray.number.monitorInv"), L.T("settings.tray.number.tiles") },
+            trayNumber.SetItems(new[] { L.T("settings.tray.number.off"), L.T("settings.tray.number.offInv"), L.T("settings.tray.number.monitor"), L.T("settings.tray.number.monitorInv"), L.T("settings.tray.number.tiles") },
                 Math.Max(0, Array.IndexOf(Settings.TrayNumberStyles, Settings.TrayNumberStyle)));
             p.Controls.Add(trayNumber);
             trayNumber.SelectedIndexChanged += (s, e) =>
