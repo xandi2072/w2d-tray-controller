@@ -1293,7 +1293,7 @@ namespace W2DTrayController
                 {
                     full.Offset(0, TextNudge(f));
                     bool main = mi == null || e.Text == mi.Text;
-                    Color c = hi != null ? (hi.Dim ? Disabled : Fore) : e.Item.Enabled ? Fore : Disabled;
+                    Color c = hi != null ? (hi.Dim ? Disabled : Fore) : e.Item.Enabled || (ni != null && ni.Info) ? Fore : Disabled;
                     if (main) { TextRenderer.DrawText(e.Graphics, e.Text, f, full, c, flags); return; }
                     if (string.IsNullOrEmpty(note)) return;
                     int top = full.Y + (full.Height - FontMetrics.Height(f)) / 2 + FontMetrics.Ascent(f) - FontMetrics.Ascent(e.TextFont);
@@ -1451,6 +1451,15 @@ namespace W2DTrayController
     {
         public string Note;
         public NoteMenuItem(string text, string note) : base(text) { Note = note; }
+
+        // reine Anzeige (z. B. Taste beim Ziehen): nicht anklickbar, keine Hinterlegung, Schrift trotzdem normal –
+        // im Menü schaltet so alles, was reagiert, direkt um (Andi 26.12.)
+        public bool Info
+        {
+            get { return info; }
+            set { info = value; Enabled = !value; }
+        }
+        bool info;
     }
 
     // Basisfenster: Segoe UI, dunkle/helle Titelleiste, folgt Moduswechseln live
@@ -5494,18 +5503,16 @@ namespace W2DTrayController
                 miTrigger[i] = new NoteMenuItem(label, "") { Tag = ModernRenderer.ChoiceTag };
                 miTrigger[i].Click += (s, e) => { Settings.PickerTrigger = t; RefreshMenu(); if (menu != null) menu.Invalidate(true); };
             }
-            // Expertenmodus: beide Kombinationen als Hinweis (Klick öffnet die Einstellungen)
-            miDragFollow = new NoteMenuItem(L.T("menu.dragFollow"), "");
-            miDragStay = new NoteMenuItem(L.T("menu.dragStay"), "");
-            miDragFollow.Click += (s, e) => ShowSettings(1);
-            miDragStay.Click += (s, e) => ShowSettings(1);
+            // Expertenmodus: beide Kombinationen als Hinweis (nur Anzeige)
+            miDragFollow = new NoteMenuItem(L.T("menu.dragFollow"), "") { Info = true };
+            miDragStay = new NoteMenuItem(L.T("menu.dragStay"), "") { Info = true };
             miFollowDrag = MakeSwitch(L.T("menu.followDrag"), () => { Settings.FollowDrag = !Settings.FollowDrag; });
             miHotkeys = MakeSwitch(L.T("menu.hotkeys"), () => { Settings.HotkeysEnabled = !Settings.HotkeysEnabled; ApplyHotkeys(true); });
             miKeyRight = new NoteMenuItem(Hotkeys.ById("right").Label, "");
             miKeyLeft = new NoteMenuItem(Hotkeys.ById("left").Label, "");
             miKeyRightStay = new NoteMenuItem(Hotkeys.ById("right").Label, "");
             miKeyLeftStay = new NoteMenuItem(Hotkeys.ById("left").Label, "");
-            foreach (var k in new[] { miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay }) k.Click += (s, e) => ShowSettings(2);
+            foreach (var k in new[] { miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay }) k.Info = true;   // nur Anzeige
             // Expertenmodus: Zwischenüberschriften, was die beiden Kürzel-Paare tun
             miKeysFollowHead = new HeaderMenuItem(L.T("menu.dragFollow"), null) { Bold = false, Dim = true };
             miKeysStayHead = new HeaderMenuItem(L.T("menu.dragStay"), null) { Bold = false, Dim = true };
