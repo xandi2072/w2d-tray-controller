@@ -3979,8 +3979,9 @@ namespace W2DTrayController
                         }
                         // Textfelder auf ganzen Pixeln (die Kachel selbst liegt für scharfe Rahmen auf x,5) – sonst wird die Schrift weich
                         var ti = tiles[i];
-                        var numRect = new Rectangle(ti.X, ti.Y + S(4), ti.Width, (int)Math.Round(ti.Height * 0.56f));
-                        var nameRect = new Rectangle(ti.X + S(8), ti.Y + (int)Math.Round(ti.Height * 0.56f), ti.Width - S(16), (int)Math.Round(ti.Height * 0.3f));
+                        // Name näher an der Zahl (Andi 26.12.): Zahl etwas tiefer, Name beginnt bei 50 % statt 56 %
+                        var numRect = new Rectangle(ti.X, ti.Y + S(6), ti.Width, (int)Math.Round(ti.Height * 0.5f));
+                        var nameRect = new Rectangle(ti.X + S(8), ti.Y + (int)Math.Round(ti.Height * 0.5f), ti.Width - S(16), (int)Math.Round(ti.Height * 0.3f));
                         using (var bt = new SolidBrush(tf))
                         using (var bd = new SolidBrush(td))
                         {
@@ -3991,8 +3992,9 @@ namespace W2DTrayController
                             }
                             else if (Settings.PickerSize == "s")
                             {
-                                // „Klein“: nur die Zahl, ohne Namen darunter (Andi) – mittig in der Kachel
-                                g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, bt, new Rectangle(ti.X, ti.Y, ti.Width, ti.Height), center);
+                                // „Klein“: nur die Zahl, ohne Namen darunter (Andi) – etwas größer und über der Mitte (Strich darunter)
+                                using (var fBig = new Font("Segoe UI Semibold", Px(25f), GraphicsUnit.Pixel))
+                                    g.DrawString(isNew ? "+" : (i + 1).ToString(), fBig, bt, new Rectangle(ti.X, ti.Y - S(4), ti.Width, ti.Height), center);
                             }
                             else
                             {
