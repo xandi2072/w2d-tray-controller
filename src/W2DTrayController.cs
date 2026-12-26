@@ -2706,6 +2706,7 @@ namespace W2DTrayController
         public static bool DrawFit(Graphics g, string name, RectangleF r, Color c, bool snap)
         {
             if (!Available) return false;
+            if (snap && DrawNative(g, name, r, c)) return true;
             string ch;
             int vs = VariantSize(name, Math.Min(r.Width, r.Height), out ch);
             if (ch == null) return false;
@@ -2729,6 +2730,42 @@ namespace W2DTrayController
                 var mode = g.SmoothingMode;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.FillPath(b, path);
+                g.SmoothingMode = mode;
+            }
+            return true;
+        }
+
+        // Kleine Größen (Tray): nicht strecken – Strecken um krumme Faktoren legt die 1-px-Linien zwischen die Pixel
+        // (bei 16 px war der rechte Rand nur ein grauer Halbstrich). Stattdessen die größte Variante, deren Umriss in
+        // ihrer eigenen Rastergröße noch in r passt (16 px: Variante 20 = genau 16 px breit), unverändert und auf ganze
+        // Pixel gelegt. Nur wenn sie r zu mindestens 85 % füllt, sonst wie bisher einpassen.
+        static bool DrawNative(Graphics g, string name, RectangleF r, Color c)
+        {
+            SortedDictionary<int, int> sizes;
+            if (map == null || !map.TryGetValue(name, out sizes)) return false;
+            GraphicsPath best = null;
+            RectangleF bb = RectangleF.Empty;
+            foreach (var kv in sizes)
+            {
+                var path = new GraphicsPath();
+                path.AddString(char.ConvertFromUtf32(kv.Value), Family, (int)FontStyle.Regular, kv.Key, new PointF(0, 0), StringFormat.GenericTypographic);
+                var b = path.GetBounds();
+                bool fits = b.Width > 0 && b.Width <= r.Width + 0.1f && b.Height <= r.Height + 0.1f;
+                if (fits && (best == null || b.Width > bb.Width)) { if (best != null) best.Dispose(); best = path; bb = b; }
+                else path.Dispose();
+            }
+            if (best == null) return false;
+            using (best)
+            using (var brush = new SolidBrush(c))
+            {
+                if (Math.Max(bb.Width / r.Width, bb.Height / r.Height) < 0.85f) return false;
+                // Kante auf ganze Pixel: die übrigen Linien liegen im Raster der Variante ganzzahlig dazu
+                float tx = (float)Math.Round(r.X + (r.Width - bb.Width) / 2f) - bb.X;
+                float ty = (float)Math.Round(r.Y + (r.Height - bb.Height) / 2f) - bb.Y;
+                using (var m = new Matrix()) { m.Translate(tx, ty); best.Transform(m); }
+                var mode = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.FillPath(brush, best);
                 g.SmoothingMode = mode;
             }
             return true;
