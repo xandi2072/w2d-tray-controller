@@ -2965,22 +2965,24 @@ namespace W2DTrayController
         // Rückgabe: Umriss der Zahl zum Ausstanzen (null = ging nicht)
         static GraphicsPath DrawNumberIcon(Graphics g, int number, bool left, bool right, int size, Color fg)
         {
-            // volle Symbolhöhe nutzen (Andi: „viel zu klein“ – vorher quadratisch, bei 150 % nur 14 von 24 px hoch):
-            // Mitte hochkant über die ganze Höhe, Ränder schmal (2 px, Abstand 1 px), Platz dafür immer reserviert
-            int sliver = Math.Max(2, (int)Math.Round(size * 0.09)), gap = 1;
+            // Höhe wie das AV-Tray-Symbol (~78 %, senkrecht mittig) – volle Höhe wirkte größer als die anderen Symbole.
+            // Ränder ab 20 px 3 px breit (bei 2 px blieb durch die runde Ecke nur ein 1-px-Strich), 1 px Abstand;
+            // ihr Platz bleibt immer reserviert, damit die Mitte beim Wechseln nicht springt
+            int sliver = size >= 20 ? 3 : 2, gap = 1;
+            int top = (int)Math.Round(size * 0.11), h = size - 2 * top;
             int w = size - 2 * (sliver + gap);
-            var center = new RectangleF(sliver + gap, 0, w, size);
+            var center = new RectangleF(sliver + gap, top, w, h);
             if (!FluentIcons.DrawStretch(g, "square_filled", center, fg)) return null;
             if (left)
             {
-                g.SetClip(new RectangleF(0, 0, sliver, size));
-                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(sliver - w, 0, w, size), fg);
+                g.SetClip(new RectangleF(0, top, sliver, h));
+                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(sliver - w, top, w, h), fg);
                 g.ResetClip();
             }
             if (right)
             {
-                g.SetClip(new RectangleF(size - sliver, 0, sliver, size));
-                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(size - sliver, 0, w, size), fg);
+                g.SetClip(new RectangleF(size - sliver, top, sliver, h));
+                FluentIcons.DrawStretch(g, "square_filled", new RectangleF(size - sliver, top, w, h), fg);
                 g.ResetClip();
             }
             return NumberPath(number, center);
@@ -2993,12 +2995,21 @@ namespace W2DTrayController
             // so groß, wie die Fläche hergibt: Höhe begrenzt, bei zweistelligen Zahlen die Breite
             float px = text.Length == 1 ? Math.Min(area.Height * 0.62f, area.Width * 0.95f) : Math.Min(area.Height * 0.52f, area.Width * 0.62f);
             var path = new GraphicsPath();
+            float advance;
             using (var f = new Font("Segoe UI Semibold", px, GraphicsUnit.Pixel))
+            {
                 path.AddString(text, f.FontFamily, (int)FontStyle.Bold, px, new PointF(0, 0), StringFormat.GenericTypographic);
+                // waagerecht nach der Zeichenbreite der Schrift zentrieren (Ziffern sind darin optisch mittig) – nach dem
+                // sichtbaren Umriss rutschte die „1“ wegen ihres Anstrichs zur Seite
+                using (var fb = new Font(f, FontStyle.Bold))
+                using (var tmp = new Bitmap(1, 1))
+                using (var gm = Graphics.FromImage(tmp))
+                    advance = gm.MeasureString(text, fb, PointF.Empty, StringFormat.GenericTypographic).Width;
+            }
             var bounds = path.GetBounds();
             if (bounds.Width > 0)
             {
-                float dx = (float)Math.Round(area.X + (area.Width - bounds.Width) / 2f - bounds.X);
+                float dx = (float)Math.Round(area.X + (area.Width - advance) / 2f);
                 float dy = (float)Math.Round(area.Y + (area.Height - bounds.Height) / 2f - bounds.Y);
                 using (var m = new Matrix()) { m.Translate(dx, dy); path.Transform(m); }
             }
