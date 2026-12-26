@@ -12,13 +12,11 @@ desktop.name = Desktop {0}
 
 # ---------- Quick menu ----------
 menu.drag = Dragging
-menu.newTile = “New desktop” tile
 menu.keys = Keyboard
 menu.hotkeys = Shortcuts
 menu.messages = Status messages
 menu.autostart = Start with Windows
 menu.settings = Settings …
-menu.about = About Window2Desktop Tray Controller
 menu.quit = Quit
 
 # ---------- Key while dragging ----------
@@ -88,7 +86,7 @@ vd.noDesktop = Desktop {0} does not exist.
 # ---------- About ----------
 about.title = About Window2Desktop Tray Controller
 about.version = Version {0}
-about.desc = Throws windows onto another virtual desktop: drag a window by its title bar, hold {0} and release it over a desktop – or use a shortcut.
+about.desc = Moves windows to another virtual desktop: drag a window by its title bar and drop it on a desktop – or use a shortcut.
 about.license = MIT License · includes Fluent UI System Icons (MIT)
 about.interface = Interface: {0} · build {1}
 about.notDetected = not detected
@@ -139,22 +137,21 @@ settings.keys.header = Active window
 settings.keys.hint = Click a field and press the combination – with Ctrl, Alt or Win. ✕ or Del clears, Esc cancels. Orange “!”: already in use. To test, press the shortcut here in this window – a green check shows that it arrives.
 
 settings.messages = Status messages
-settings.messages.moved = Notify when a window was moved (without switching along)
+settings.messages.moved = Notify when a window was moved (without switching)
 settings.messages.position = Position
 settings.messages.size = Size
 settings.messages.size.s = Small
 settings.messages.size.m = Medium
 settings.messages.size.l = Large
 settings.messages.duration = Duration
-settings.switch = Desktop switch
+settings.switch = Desktop switch message
 settings.switch.show = Show large on every desktop switch
 settings.switch.hint = Appears on every switch – also with Ctrl + Win + ← / → or via Task View.
 
 # ---------- 0.4: two variants for dragging/shortcuts, color ----------
-menu.dragFollow = Switch along
+menu.dragFollow = Switch to the target desktop
 menu.dragStay = Stay here
-menu.editKeys = Edit shortcuts …
-menu.banner = Show desktop switch
+menu.banner = Desktop switch message
 mouse.right = Right mouse button
 mouse.middle = Middle mouse button
 mouse.x1 = Mouse button 4
@@ -165,9 +162,9 @@ drag.conflict.fancyZones = Shift conflicts with FancyZones (running)
 drag.conflict.fancyZonesMaybe = Shift is also used by FancyZones (PowerToys)
 drag.conflict.language = Windows may switch the keyboard language with this
 drag.conflict.win = Win opens the Start menu when released
-picker.title.follow = Move and switch along
+picker.title.follow = Move and switch
 picker.title.stay = Move and stay on this desktop
-settings.col.follow = Move and switch along
+settings.col.follow = Move and switch
 settings.col.stay = Move, stay here
 settings.color.usedFor = Used for:
 settings.color.use.picker = Desktop\npicker
@@ -179,13 +176,12 @@ settings.drag.hint = Click a field, then press and release key(s) and/or a mouse
 settings.drag.off = not set
 settings.drag.ok = No known conflicts
 settings.keys.takenTip = In use: Windows or another program already uses this combination.
-menu.dragKey = Key while dragging
-menu.followDrag = Switch along after dragging
-menu.followKeys = Switch along after shortcut
-settings.expert.keys = Advanced mode: two shortcuts per action (switch along / stay here)
-settings.expert.drag = Advanced mode: two key combinations (switch along / stay here)
+menu.followDrag = Then switch to the target desktop
+menu.followKeys = Then switch to the target desktop
+settings.expert.keys = Advanced mode: two shortcuts per action (switch / stay here)
+settings.expert.drag = Advanced mode: two key combinations (switch / stay here)
 settings.expert.hint = The column decides whether you switch to the target desktop.
-settings.followTarget = Switch to the target desktop after moving
+settings.followTarget = Then switch to the target desktop
 settings.col.combo = Key combination
 settings.tray.dark = Dark taskbar
 settings.tray.light = Light taskbar
@@ -217,3 +213,6 @@ settings.window = Window while dragging
 settings.shrink.label = Shrink
 settings.iconStyle.label = Style
 settings.tray.number.monitorInv = Screen with number (inverted)
+menu.messagesHeader = Messages
+panel.hint = Choose a desktop
+panel.current = {0} – current desktop

@@ -890,6 +890,18 @@ namespace W2DTrayController
             finally { ReleaseAll(ptrs); }
         }
 
+        // Wechselt auf Desktop index (0-basiert) – für das Desktop-Panel am Tray-Symbol
+        public void SwitchTo(int index)
+        {
+            var ptrs = DesktopPointers();
+            try
+            {
+                if (index < 0 || index >= ptrs.Count) throw new VDException(L.T("vd.noDesktop", index + 1));
+                Check(((FnPtr)Slot(manager, 9, typeof(FnPtr)))(manager, ptrs[index]), "vd.switch");
+            }
+            finally { ReleaseAll(ptrs); }
+        }
+
         // Legt einen Desktop am Ende an und liefert seine Nummer (0-basiert)
         public int CreateDesktop()
         {
@@ -4044,6 +4056,150 @@ namespace W2DTrayController
     }
 
     // =======================================================================
+    // Desktop-Panel am Tray-Symbol (Linksklick, Andi 26.12.2026): Kacheln wie die Leiste „sehr klein“ der Desktop-Auswahl –
+    // Klick wechselt den Desktop, „+“ legt einen neuen an; Esc, Klick daneben oder aufs Symbol schließt es.
+    // Farben wie in der Desktop-Auswahl: aktueller Desktop voll in der App-Farbe, Ziele mit Rahmen und leichter Füllung,
+    // unter der Maus voll in der App-Farbe.
+    // =======================================================================
+    sealed class DesktopPanel : Form
+    {
+        const int TileW = 64, TileH = 44, Gap = 6, Pad = 12, FootH = 30, MaxCols = 8;
+        readonly List<DesktopInfo> desktops;
+        readonly int current;
+        readonly Action<int> choose;
+        Rectangle[] tiles;
+        int hover = -2;   // -2 keine, -1 „+“, sonst Index
+        readonly Font fNum = new Font("Segoe UI Semibold", 12f);
+        readonly Font fFoot = new Font("Segoe UI", 9f);
+
+        public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose)
+        {
+            desktops = list; this.current = current; this.choose = choose;
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            TopMost = true;
+            StartPosition = FormStartPosition.Manual;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            AutoScaleMode = AutoScaleMode.None;
+            int n = list.Count + 1;
+            int cols = Math.Min(n, MaxCols), rows = (n + cols - 1) / cols;
+            tiles = new Rectangle[n];
+            for (int i = 0; i < n; i++)
+                tiles[i] = new Rectangle(Dpi.S(Pad + (i % cols) * (TileW + Gap)), Dpi.S(Pad + (i / cols) * (TileH + Gap)), Dpi.S(TileW), Dpi.S(TileH));
+            ClientSize = new Size(Dpi.S(2 * Pad + cols * TileW + (cols - 1) * Gap), Dpi.S(Pad + rows * TileH + (rows - 1) * Gap + FootH));
+            BackColor = Bg;
+        }
+
+        static Color Bg { get { return Palette.Dark ? Color.FromArgb(38, 38, 38) : Color.White; } }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                var cp = base.CreateParams;
+                cp.ExStyle |= 0x80;   // WS_EX_TOOLWINDOW – nicht in Alt+Tab
+                return cp;
+            }
+        }
+
+        protected override bool ShowWithoutActivation { get { return false; } }
+
+        // am Symbol öffnen: 12 px Abstand innerhalb des Arbeitsbereichs (wie das Menü), waagerecht mittig an der Maus
+        public void ShowNear(Point at)
+        {
+            var area = Screen.FromPoint(at).WorkingArea;
+            int gap = Dpi.S(12);
+            int x = Math.Max(area.Left + gap, Math.Min(at.X - Width / 2, area.Right - Width - gap));
+            int y = Math.Max(area.Top + gap, Math.Min(at.Y - Height / 2, area.Bottom - Height - gap));
+            Location = new Point(x, y);
+            Show();
+            Activate();
+            Native.SetForegroundWindow(Handle);
+        }
+
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.RoundCorners(Handle); }
+        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!IsDisposed) Close(); }
+        protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); base.OnKeyDown(e); }
+
+        int HitTest(Point p)
+        {
+            for (int i = 0; i < tiles.Length; i++)
+                if (tiles[i].Contains(p)) return i < desktops.Count ? i : -1;
+            return -2;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            int h = HitTest(e.Location);
+            if (h != hover) { hover = h; Cursor = h == -2 || h == current ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            base.OnMouseMove(e);
+        }
+
+        protected override void OnMouseLeave(EventArgs e) { if (hover != -2) { hover = -2; Invalidate(); } base.OnMouseLeave(e); }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left) return;
+            int h = HitTest(e.Location);
+            if (h == -2) return;
+            Close();
+            if (h != current) choose(h);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            bool dark = Palette.Dark;
+            Color bg = Bg, ui = Palette.AppColorUi, onUi = Palette.GlyphOn(ui);
+            Color fore = dark ? Color.FromArgb(245, 245, 245) : Color.FromArgb(27, 27, 27), dim = Palette.ForeDim;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.Clear(bg);
+            using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+            {
+                for (int i = 0; i < tiles.Length; i++)
+                {
+                    bool isNew = i >= desktops.Count, cur = !isNew && i == current;
+                    bool hov = hover == (isNew ? -1 : i) && !cur;
+                    var t = tiles[i];
+                    var r = new RectangleF(t.X + 0.5f, t.Y + 0.5f, t.Width - 1, t.Height - 1);
+                    Color fill = hov || cur ? ui : Palette.Mix(bg, ui, dark ? 0.13f : 0.08f);
+                    using (var p = Palette.Round(r, Dpi.S(6)))
+                    {
+                        using (var b = new SolidBrush(fill)) g.FillPath(b, p);
+                        if (!hov && !cur)
+                            using (var pen = new Pen(dark ? ui : Palette.Mix(bg, ui, 0.9f), 1f)) g.DrawPath(pen, p);
+                    }
+                    using (var b = new SolidBrush(hov || cur ? onUi : fore))
+                        g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, b, new Rectangle(t.X, t.Y - Dpi.S(2), t.Width, t.Height), center);
+                    if (cur)
+                    {
+                        float bw = Dpi.S(14), bh = Math.Max(2.5f, 2.5f * Dpi.F);
+                        using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - Dpi.S(6), bw, bh), bh / 2))
+                        using (var b = new SolidBrush(onUi))
+                            g.FillPath(b, p);
+                    }
+                }
+            }
+            // Zeile unten: Name unter der Maus, sonst Aufforderung
+            int hv = hover;
+            string foot = hv == -1 ? L.T("picker.new")
+                        : hv >= 0 ? (hv == current ? L.T("panel.current", desktops[hv].Name) : desktops[hv].Name)
+                        : L.T("panel.hint");
+            var fr = new Rectangle(Dpi.S(Pad), ClientSize.Height - Dpi.S(FootH), ClientSize.Width - 2 * Dpi.S(Pad), Dpi.S(FootH) - Dpi.S(4));
+            TextRenderer.DrawText(g, foot, fFoot, fr, dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) { fNum.Dispose(); fFoot.Dispose(); }
+            base.Dispose(disposing);
+        }
+    }
+
+    // =======================================================================
     // Über (Aufbau wie AboutForm im AV Tray Controller)
     // =======================================================================
     class AboutForm : ModernForm
@@ -4064,7 +4220,7 @@ namespace W2DTrayController
             logo = IconArt.Logo(Dpi.S(IconSize));
             var v = Assembly.GetExecutingAssembly().GetName().Version;
             version = L.T("about.version", v.Major + "." + v.Minor + "." + v.Build);
-            desc = L.T("about.desc", DragCombo.Text(Settings.DragFollow));
+            desc = L.T("about.desc");
             copyright = "© 2026 Andreas Stegmann";
             license = L.T("about.license");
             iface = L.T("about.interface", variant, VDSession.WindowsBuild);
@@ -4422,7 +4578,7 @@ namespace W2DTrayController
             {
                 Settings.PickerTrigger = Settings.PickerTriggers[trigger.SelectedIndex];
                 triggerHint.Text = L.T("settings.picker.trigger.hint." + Settings.PickerTrigger);
-                UpdateDragNotes();   // „immer beim Ziehen“: Taste für „mitwechseln“ nicht nötig → ausgegraut
+                UpdateDragNotes();   // „immer beim Ziehen“: Taste für „wechseln“ nicht nötig → ausgegraut
             };
             psize.SelectedIndexChanged += (s, e) => { Settings.PickerSize = Settings.PickerSizes[psize.SelectedIndex]; app.PreviewPicker(); };
             psize.Reselected += (s, e) => app.PreviewPicker();
@@ -5033,8 +5189,11 @@ namespace W2DTrayController
         Guid lastDesktop = Guid.Empty;
         int watchRetryAt;
 
-        ToolStripMenuItem miNewTile, miHotkeys, miMessages, miBanner, miAutostart, miFollowDrag, miFollowKeys;
-        NoteMenuItem miDragFollow, miDragStay;
+        ToolStripMenuItem miHotkeys, miMessages, miBanner, miFollowDrag, miFollowKeys;
+        NoteMenuItem miDragFollow, miDragStay, miKeyRight, miKeyLeft;
+        NoteMenuItem[] miTrigger;
+        DesktopPanel panel;
+        DateTime panelClosed = DateTime.MinValue;
 
         public TrayApp()
         {
@@ -5083,34 +5242,45 @@ namespace W2DTrayController
 
         // ---------- Schnellmenü (Aufbau wie das kompakte Menü im AV Tray Controller) ----------
 
+        // Andi 26.12.: nur echte Schnelleinstellungen – Art der Desktop-Auswahl (wie in den Einstellungen benannt),
+        // „danach zum Ziel-Desktop wechseln“, Tastenkürzel an/aus mit → / ←, Meldungen. Alles andere über die Einstellungen.
         ContextMenuStrip BuildMenu()
         {
             var m = new ContextMenuStrip();
-            // Zieh-Tasten: Anzeige der beiden Kombinationen, Klick öffnet die Einstellungen
+            miTrigger = new NoteMenuItem[Settings.PickerTriggers.Length];
+            for (int i = 0; i < miTrigger.Length; i++)
+            {
+                string t = Settings.PickerTriggers[i];
+                miTrigger[i] = new NoteMenuItem(L.T("settings.picker.trigger." + t), "") { Tag = ModernRenderer.ChoiceTag };
+                miTrigger[i].Click += (s, e) => { Settings.PickerTrigger = t; RefreshMenu(); if (menu != null) menu.Invalidate(true); };
+            }
+            // Expertenmodus: beide Kombinationen als Hinweis (Klick öffnet die Einstellungen)
             miDragFollow = new NoteMenuItem(L.T("menu.dragFollow"), "");
             miDragStay = new NoteMenuItem(L.T("menu.dragStay"), "");
             miDragFollow.Click += (s, e) => ShowSettings(1);
             miDragStay.Click += (s, e) => ShowSettings(1);
             miFollowDrag = MakeSwitch(L.T("menu.followDrag"), () => { Settings.FollowDrag = !Settings.FollowDrag; });
-            miFollowKeys = MakeSwitch(L.T("menu.followKeys"), () => { Settings.FollowKeys = !Settings.FollowKeys; });
-            miNewTile = MakeSwitch(L.T("menu.newTile"), () => { Settings.ShowNewTile = !Settings.ShowNewTile; });
             miHotkeys = MakeSwitch(L.T("menu.hotkeys"), () => { Settings.HotkeysEnabled = !Settings.HotkeysEnabled; ApplyHotkeys(true); });
-            var editKeys = new ToolStripMenuItem(L.T("menu.editKeys"), null, (s, e) => ShowSettings(2));
+            miKeyRight = new NoteMenuItem(Hotkeys.ById("right").Label, "");
+            miKeyLeft = new NoteMenuItem(Hotkeys.ById("left").Label, "");
+            miKeyRight.Click += (s, e) => ShowSettings(2);
+            miKeyLeft.Click += (s, e) => ShowSettings(2);
+            miFollowKeys = MakeSwitch(L.T("menu.followKeys"), () => { Settings.FollowKeys = !Settings.FollowKeys; });
             miMessages = MakeSwitch(L.T("menu.messages"), () => { Settings.Messages = !Settings.Messages; });
             miBanner = MakeSwitch(L.T("menu.banner"), () => { Settings.SwitchBanner = !Settings.SwitchBanner; });
-            miAutostart = MakeSwitch(L.T("menu.autostart"), () => { Settings.Autostart = !Settings.Autostart; });
             var settingsItem = new ToolStripMenuItem(L.T("menu.settings"), null, (s, e) => ShowSettings(0));
-            var aboutItem = new ToolStripMenuItem(L.T("menu.about"), null, (s, e) => ShowAbout(null));
             var quitItem = new ToolStripMenuItem(L.T("menu.quit"), null, (s, e) => Quit());
 
+            m.Items.Add(new HeaderMenuItem(L.T("menu.drag"), null));
+            m.Items.AddRange(miTrigger);
             m.Items.AddRange(new ToolStripItem[]
             {
-                new HeaderMenuItem(L.T("menu.drag"), null),
-                miDragFollow, miDragStay, miFollowDrag, miNewTile, new ToolStripSeparator(),
+                miFollowDrag, miDragFollow, miDragStay, new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.keys"), null),
-                miHotkeys, miFollowKeys, editKeys, new ToolStripSeparator(),
-                miMessages, miBanner, miAutostart, new ToolStripSeparator(),
-                settingsItem, aboutItem, quitItem
+                miHotkeys, miKeyRight, miKeyLeft, miFollowKeys, new ToolStripSeparator(),
+                new HeaderMenuItem(L.T("menu.messagesHeader"), null),
+                miMessages, miBanner, new ToolStripSeparator(),
+                settingsItem, quitItem
             });
             Theme.StyleDropDown(m);
 
@@ -5126,7 +5296,7 @@ namespace W2DTrayController
             };
             // Klick auf einen Schalter: Menü bleibt offen, erst ein Klick woanders schließt es
             bool keepOpen = false;
-            m.ItemClicked += (s, e) => keepOpen = ModernRenderer.SwitchTag.Equals(e.ClickedItem.Tag);
+            m.ItemClicked += (s, e) => keepOpen = ModernRenderer.SwitchTag.Equals(e.ClickedItem.Tag) || ModernRenderer.ChoiceTag.Equals(e.ClickedItem.Tag);
             m.Closing += (s, e) =>
             {
                 if (keepOpen && e.CloseReason == ToolStripDropDownCloseReason.ItemClicked) e.Cancel = true;
@@ -5163,30 +5333,70 @@ namespace W2DTrayController
 
         void RefreshMenu()
         {
-            // einfacher Modus: eine Taste + Schalter „mitwechseln“; fortgeschritten: beide Kombinationen
-            bool dragExpert = Settings.DragExpert;
-            miDragFollow.Text = L.T(dragExpert ? "menu.dragFollow" : "menu.dragKey");
-            SetNote(miDragFollow, DragCombo.Text(Settings.DragFollow));
-            SetNote(miDragStay, DragCombo.Text(Settings.DragStay));
-            miDragStay.Available = dragExpert;
+            bool dragExpert = Settings.DragExpert, auto = Settings.PickerTrigger == Settings.TriggerAuto;
+            // Taste, mit der die Auswahl erscheint: einfach die eine Kombination, fortgeschritten beide
+            string keys = dragExpert ? DragCombo.Text(Settings.DragFollow) + " / " + DragCombo.Text(Settings.DragStay) : DragCombo.Text(Settings.DragFollow);
+            for (int i = 0; i < miTrigger.Length; i++)
+            {
+                string t = Settings.PickerTriggers[i];
+                miTrigger[i].Checked = t == Settings.PickerTrigger;
+                SetNote(miTrigger[i], t == Settings.TriggerAuto ? "" : keys);
+            }
+            // einfacher Modus: Schalter; fortgeschritten: die beiden Arten mit ihrer Taste
+            // (bei „immer beim Ziehen“ ist „wechseln“ ohne Taste – nur „hier bleiben“ hat eine)
             miFollowDrag.Available = !dragExpert;
             miFollowDrag.Checked = Settings.FollowDrag;
-            miFollowKeys.Available = !Settings.KeysExpert;
+            SetNote(miDragFollow, DragCombo.Text(Settings.DragFollow));
+            SetNote(miDragStay, DragCombo.Text(Settings.DragStay));
+            miDragFollow.Available = dragExpert && !auto;
+            miDragStay.Available = dragExpert;
+            // Tastenkürzel: nur → und ← (mit der Kombination für „wechseln“ bzw. die einfache), nur wenn an
+            bool hk = Settings.HotkeysEnabled;
+            miHotkeys.Checked = hk;
+            SetNote(miKeyRight, KeyNote("right"));
+            SetNote(miKeyLeft, KeyNote("left"));
+            miKeyRight.Available = miKeyLeft.Available = hk;
+            miFollowKeys.Available = hk && !Settings.KeysExpert;
             miFollowKeys.Checked = Settings.FollowKeys;
-            miFollowKeys.Enabled = Settings.HotkeysEnabled;
-            miNewTile.Checked = Settings.ShowNewTile;
-            miHotkeys.Checked = Settings.HotkeysEnabled;
             miMessages.Checked = Settings.Messages;
             miBanner.Checked = Settings.SwitchBanner;
-            miAutostart.Checked = Settings.Autostart;
+        }
+
+        static string KeyNote(string id)
+        {
+            uint m, k;
+            Hotkeys.Get(Hotkeys.ById(id), out m, out k);
+            return k == 0 ? L.T("settings.drag.off") : Hotkeys.Text(m, k);
         }
 
         void OnTrayClick(object sender, MouseEventArgs e)
         {
             if (e.Button != MouseButtons.Left) return;
-            // Linksklick öffnet dasselbe Menü wie Rechtsklick
-            MethodInfo show = typeof(NotifyIcon).GetMethod("ShowContextMenu", BindingFlags.Instance | BindingFlags.NonPublic);
-            if (show != null) show.Invoke(tray, null);
+            // Linksklick: Desktop-Panel (Andi 26.12.); Rechtsklick: Menü. Klick aufs Symbol bei offenem Panel schließt es
+            // (das Panel schließt sich beim Klick schon selbst – kurz danach nicht gleich wieder öffnen)
+            if ((DateTime.Now - panelClosed).TotalMilliseconds < 400) return;
+            if (panel != null && !panel.IsDisposed) { panel.Close(); return; }
+            List<DesktopInfo> list;
+            int current;
+            try { using (var s = VDSession.Open()) list = s.GetDesktops(out current); }
+            catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); return; }
+            panel = new DesktopPanel(list, current, SwitchFromPanel);
+            panel.FormClosed += (s2, e2) => { panelClosed = DateTime.Now; var p = panel; panel = null; if (p != null) p.Dispose(); };
+            panel.ShowNear(Cursor.Position);
+        }
+
+        // Panel: Kachel angeklickt (index) bzw. „+“ (-1 = neuen Desktop anlegen und hinwechseln)
+        void SwitchFromPanel(int index)
+        {
+            try
+            {
+                using (var s = VDSession.Open())
+                {
+                    if (index < 0) index = s.CreateDesktop();
+                    s.SwitchTo(index);
+                }
+            }
+            catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
         }
 
         // ---------- Fenster ----------
@@ -5778,6 +5988,7 @@ namespace W2DTrayController
             SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
             if (settings != null && !settings.IsDisposed) settings.Close();
             if (about != null && !about.IsDisposed) about.Close();
+            if (panel != null && !panel.IsDisposed) panel.Close();
             hotkeys.Dispose();
             ResetGhost();
             ghost.Dispose();

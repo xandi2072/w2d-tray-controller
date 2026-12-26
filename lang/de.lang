@@ -12,13 +12,11 @@ desktop.name = Desktop {0}
 
 # ---------- Schnellmenü ----------
 menu.drag = Ziehen
-menu.newTile = Kachel „Neuer Desktop“
 menu.keys = Tastatur
 menu.hotkeys = Tastenkürzel
 menu.messages = Statusmeldungen
 menu.autostart = Mit Windows starten
 menu.settings = Einstellungen …
-menu.about = Über Window2Desktop Tray Controller
 menu.quit = Beenden
 
 # ---------- Taste beim Ziehen ----------
@@ -88,7 +86,7 @@ vd.noDesktop = Desktop {0} gibt es nicht.
 # ---------- Über ----------
 about.title = Über Window2Desktop Tray Controller
 about.version = Version {0}
-about.desc = Wirft Fenster auf einen anderen virtuellen Desktop: Fenster an der Titelleiste ziehen, {0} gedrückt halten und über einem Desktop loslassen – oder per Tastenkürzel.
+about.desc = Bringt Fenster auf einen anderen virtuellen Desktop: Fenster an der Titelleiste ziehen und über einem Desktop loslassen – oder per Tastenkürzel.
 about.license = MIT-Lizenz · enthält Fluent UI System Icons (MIT)
 about.interface = Schnittstelle: {0} · Build {1}
 about.notDetected = nicht erkannt
@@ -139,22 +137,21 @@ settings.keys.header = Aktives Fenster
 settings.keys.hint = Feld anklicken und die Kombination drücken – mit Strg, Alt oder Win. ✕ oder Entf löscht, Esc bricht ab. Oranges „!“: schon belegt. Zum Testen das Kürzel hier im Fenster drücken – ein grüner Haken zeigt, dass es ankommt.
 
 settings.messages = Statusmeldungen
-settings.messages.moved = Melden, wenn ein Fenster verschoben wurde (ohne Mitwechseln)
+settings.messages.moved = Melden, wenn ein Fenster verschoben wurde (ohne Wechsel)
 settings.messages.position = Position
 settings.messages.size = Größe
 settings.messages.size.s = Klein
 settings.messages.size.m = Mittel
 settings.messages.size.l = Groß
 settings.messages.duration = Anzeigedauer
-settings.switch = Desktop-Wechsel
+settings.switch = Meldung beim Desktop-Wechsel
 settings.switch.show = Bei jedem Desktop-Wechsel groß einblenden
 settings.switch.hint = Erscheint bei jedem Wechsel – auch mit Strg + Win + ← / → oder über die Taskansicht.
 
 # ---------- 0.4: Ziehen/Tastenkürzel mit zwei Varianten, Farbe ----------
-menu.dragFollow = Mitwechseln
+menu.dragFollow = Zum Ziel-Desktop wechseln
 menu.dragStay = Hier bleiben
-menu.editKeys = Tastenkürzel bearbeiten …
-menu.banner = Desktop-Wechsel anzeigen
+menu.banner = Meldung beim Desktop-Wechsel
 mouse.right = Rechte Maustaste
 mouse.middle = Mittlere Maustaste
 mouse.x1 = Maustaste 4
@@ -165,9 +162,9 @@ drag.conflict.fancyZones = Umschalt beißt sich mit FancyZones (läuft gerade)
 drag.conflict.fancyZonesMaybe = Umschalt nutzt auch FancyZones (PowerToys)
 drag.conflict.language = Windows wechselt damit ggf. die Tastatursprache
 drag.conflict.win = Win öffnet beim Loslassen das Startmenü
-picker.title.follow = Verschieben und mitwechseln
+picker.title.follow = Verschieben und wechseln
 picker.title.stay = Verschieben und auf diesem Desktop bleiben
-settings.col.follow = Verschieben und mitwechseln
+settings.col.follow = Verschieben und wechseln
 settings.col.stay = Verschieben, hier bleiben
 settings.color.usedFor = Wird verwendet für:
 settings.color.use.picker = Desktop-\nAuswahl
@@ -179,13 +176,12 @@ settings.drag.hint = Feld anklicken, dann Taste(n) und/oder Maustaste drücken u
 settings.drag.off = nicht belegt
 settings.drag.ok = Keine Konflikte bekannt
 settings.keys.takenTip = Belegt: Windows oder ein anderes Programm nutzt diese Kombination schon.
-menu.dragKey = Taste beim Ziehen
-menu.followDrag = Nach dem Ziehen mitwechseln
-menu.followKeys = Nach Tastenkürzel mitwechseln
-settings.expert.keys = Expertenmodus: zwei Kürzel je Aktion (mitwechseln / hier bleiben)
-settings.expert.drag = Expertenmodus: zwei Tastenkombinationen (mitwechseln / hier bleiben)
+menu.followDrag = Danach zum Ziel-Desktop wechseln
+menu.followKeys = Danach zum Ziel-Desktop wechseln
+settings.expert.keys = Expertenmodus: zwei Kürzel je Aktion (wechseln / hier bleiben)
+settings.expert.drag = Expertenmodus: zwei Tastenkombinationen (wechseln / hier bleiben)
 settings.expert.hint = Die Spalte entscheidet, ob du auf den Ziel-Desktop wechselst.
-settings.followTarget = Nach dem Verschieben auf den Ziel-Desktop wechseln
+settings.followTarget = Danach zum Ziel-Desktop wechseln
 settings.col.combo = Tastenkombination
 settings.tray.dark = Dunkle Taskleiste
 settings.tray.light = Helle Taskleiste
@@ -217,3 +213,6 @@ settings.window = Fenster beim Ziehen
 settings.shrink.label = Verkleinern
 settings.iconStyle.label = Stil
 settings.tray.number.monitorInv = Bildschirm mit Nummer (invers)
+menu.messagesHeader = Meldungen
+panel.hint = Desktop wählen
+panel.current = {0} – aktueller Desktop
