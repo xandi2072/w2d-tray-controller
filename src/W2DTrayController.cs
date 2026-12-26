@@ -3806,14 +3806,18 @@ namespace W2DTrayController
                         bool cur = !isNew && i == current;
                         var r = new RectangleF(tiles[i].X + 0.5f, tiles[i].Y + 0.5f, tiles[i].Width - 1, tiles[i].Height - 1);
                         Color ui = Palette.AppColorUi, onUi = Palette.GlyphOn(ui);
-                        // aktueller Desktop: gedämpft (kein Ziel, nur Orientierung) – Fläche wie die Karte, Schrift gedämpft
-                        Color fill = hov ? ui : cur ? bg : Palette.Surface;
-                        Color tf = hov ? onUi : cur ? dim : fore;
-                        Color td = hov ? Color.FromArgb(200, onUi) : dim;
+                        // aktueller Desktop: gedämpft (kein Ziel, nur Orientierung). Dunkel: Fläche wie die Karte.
+                        // Hell (Andi 26.12.: wirkte zu aktiv, weil Karte und Kacheln fast gleich weiß sind und der farbige
+                        // Strich hervorstach): vertiefte graue Fläche ohne Rahmen, blasse Schrift, Strich grau statt Akzent
+                        bool curLight = cur && !dark;
+                        Color paleText = Color.FromArgb(150, 150, 150);
+                        Color fill = hov ? ui : curLight ? Color.FromArgb(240, 240, 240) : cur ? bg : Palette.Surface;
+                        Color tf = hov ? onUi : curLight ? paleText : cur ? dim : fore;
+                        Color td = hov ? Color.FromArgb(200, onUi) : curLight ? paleText : dim;
                         using (var p = Palette.Round(r, S(6)))
                         {
                             using (var b = new SolidBrush(fill)) g.FillPath(b, p);
-                            if (!hov)
+                            if (!hov && !curLight)
                                 using (var pen = new Pen(Palette.Border, 1f))
                                 {
                                     if (isNew) pen.DashStyle = DashStyle.Dash;
@@ -3848,7 +3852,7 @@ namespace W2DTrayController
                         {
                             float bw = S(compact ? 14 : 18), bh = Math.Max(compact ? 2.5f : 3f, (compact ? 2.5f : 3f) * s);
                             using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - S(compact ? 4 : 5), bw, bh), bh / 2))
-                            using (var b = new SolidBrush(hov ? onUi : ui))
+                            using (var b = new SolidBrush(hov ? onUi : curLight ? Color.FromArgb(175, 175, 175) : ui))
                                 g.FillPath(b, p);
                         }
                     }
