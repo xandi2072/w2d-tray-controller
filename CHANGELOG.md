@@ -1,7 +1,7 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
-- Linksklick aufs Tray-Symbol öffnet ein Desktop-Panel: Klick auf eine Kachel wechselt den Desktop, „+“ legt einen neuen an, ✕ an der Kachel schließt den Desktop (Fenster wandern zum Nachbarn); Rechtsklick öffnet das Menü
+- Linksklick aufs Tray-Symbol öffnet ein Desktop-Panel: Klick auf eine Kachel wechselt den Desktop, „+“ legt einen neuen an, Rechtsklick auf eine Kachel schließt den Desktop (Fenster wandern zum Nachbarn); Rechtsklick öffnet das Menü
 - Tray-Menü nur noch mit Schnelleinstellungen: Art der Desktop-Auswahl (gedrückt halten / antippen / immer beim Ziehen) mit Taste, „Danach zum Ziel-Desktop wechseln“, Tastenkürzel an/aus mit → / ←, Meldungen; „Neuer Desktop“, „Tastenkürzel bearbeiten“, „Mit Windows starten“ und „Über …“ nur noch in den Einstellungen
 - Einheitliche Begriffe: „zum Ziel-Desktop wechseln“ / „hier bleiben“ statt „mitwechseln“; „Meldung beim Desktop-Wechsel“; Beschreibung im Info-Fenster ohne feste Taste
 - Position der Desktop-Auswahl: 3 × 3-Feld wie bei den Meldungen oder „Am Mauszeiger“ mit Abstand (nah / mittel / weit / sehr weit); bisherige Einstellung wird übernommen

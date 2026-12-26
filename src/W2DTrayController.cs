@@ -4084,7 +4084,8 @@ namespace W2DTrayController
 
     // =======================================================================
     // Desktop-Panel am Tray-Symbol (Linksklick, Andi 26.12.2026): Kacheln wie die Leiste „sehr klein“ der Desktop-Auswahl –
-    // Klick wechselt den Desktop, „+“ legt einen neuen an; Esc, Klick daneben oder aufs Symbol schließt es.
+    // Klick wechselt den Desktop, „+“ legt einen neuen an, Rechtsklick schließt einen Desktop; Esc, Klick daneben
+    // oder aufs Symbol schließt das Panel.
     // Farben wie in der Desktop-Auswahl: aktueller Desktop voll in der App-Farbe, Ziele mit Rahmen und leichter Füllung,
     // unter der Maus voll in der App-Farbe.
     // =======================================================================
@@ -4097,7 +4098,6 @@ namespace W2DTrayController
         readonly Action<int> choose, remove;
         Rectangle[] tiles;
         int hover = -2;   // -2 keine, -1 „+“, sonst Index
-        bool hoverX;      // Maus über dem ✕ der Kachel hover
         readonly Font fNum = new Font("Segoe UI Semibold", 12f);
         readonly Font fFoot = new Font("Segoe UI", 9f);
 
@@ -4137,28 +4137,21 @@ namespace W2DTrayController
             int gap = Dpi.S(12);
             Location = new Point(Math.Max(area.Left + gap, Math.Min(cx - Width / 2, area.Right - Width - gap)), Math.Max(area.Top + gap, bottom - Height));
             var p = PointToClient(Cursor.Position);
-            hover = -2; hoverX = false;
+            hover = -2;
             Track(p);
             Invalidate();
         }
 
-        // ✕ oben rechts in einer Desktop-Kachel (nur unter der Maus und nur, wenn es mehr als einen Desktop gibt)
-        // Andi 26.12. (Photoshop-Entwurf): ✕ als kleines Abzeichen in der App-Farbe auf der rechten oberen Ecke,
-        // ragt etwas über die Kachel hinaus
-        Rectangle XRect(int i) { var t = tiles[i]; int z = Dpi.S(20); return new Rectangle(t.Right - z + Dpi.S(6), t.Y - Dpi.S(6), z, z); }
+        // Schließen per Rechtsklick (Andi 26.12.: ohne ✕ – ruhiger); den letzten Desktop gibt es immer
         bool CanClose { get { return desktops.Count > 1; } }
-        // über dem Abzeichen der gerade gezeigten Kachel bleibt diese gewählt (es ragt über ihren Bereich hinaus)
-        bool OverX(Point p) { return hover >= 0 && hover < desktops.Count && CanClose && XRect(hover).Contains(p); }
 
         void Track(Point p)
         {
-            bool x = OverX(p);
-            int h = x ? hover : HitTest(p);
-            if (!x) x = h >= 0 && CanClose && XRect(h).Contains(p);
-            if (h != hover || x != hoverX)
+            int h = HitTest(p);
+            if (h != hover)
             {
-                hover = h; hoverX = x;
-                Cursor = h == -2 || (h == current && !x) ? Cursors.Default : Cursors.Hand;
+                hover = h;
+                Cursor = h == -2 || h == current ? Cursors.Default : Cursors.Hand;
                 Invalidate();
             }
         }
@@ -4224,7 +4217,6 @@ namespace W2DTrayController
             // Rechtsklick auf eine Kachel schließt den Desktop ebenso wie das ✕ (Panel bleibt offen)
             if (e.Button == MouseButtons.Right) { if (h >= 0 && CanClose) remove(h); return; }
             if (e.Button != MouseButtons.Left) return;
-            if (hoverX) { remove(h); return; }
             Close();
             if (h != current) choose(h);
         }
@@ -4243,7 +4235,7 @@ namespace W2DTrayController
                 for (int i = 0; i < tiles.Length; i++)
                 {
                     bool isNew = i >= desktops.Count, cur = !isNew && i == current;
-                    bool hov = hover == (isNew ? -1 : i) && !cur && !hoverX;   // über dem ✕: Kachel nicht als Ziel einfärben
+                    bool hov = hover == (isNew ? -1 : i) && !cur;
                     var t = tiles[i];
                     var r = new RectangleF(t.X + 0.5f, t.Y + 0.5f, t.Width - 1, t.Height - 1);
                     Color fill = hov || cur ? ui : Palette.Mix(bg, ui, dark ? 0.13f : 0.08f);
@@ -4264,25 +4256,9 @@ namespace W2DTrayController
                     }
                 }
             }
-            // ✕-Abzeichen an der Kachel unter der Maus – nach allen Kacheln, weil es in den Abstand ragt.
-            // App-Farbe mit Rand in Hintergrundfarbe (hebt sich so auch von der voll gefärbten aktuellen Kachel ab)
-            if (hover >= 0 && hover < desktops.Count && CanClose)
-            {
-                var xr = XRect(hover);
-                var xf = new RectangleF(xr.X, xr.Y, xr.Width, xr.Height);
-                Color badge = hoverX ? Palette.Mix(ui, dark ? Color.White : Color.Black, 0.18f) : ui;
-                using (var p = Palette.Round(xf, Dpi.S(4)))
-                {
-                    using (var b = new SolidBrush(badge)) g.FillPath(b, p);
-                    using (var pen = new Pen(bg, Math.Max(2f, 2f * Dpi.F))) g.DrawPath(pen, p);
-                }
-                int gs = Dpi.S(10);
-                FluentIcons.DrawFit(g, "dismiss", new RectangleF(xr.X + (xr.Width - gs) / 2f, xr.Y + (xr.Height - gs) / 2f, gs, gs), onUi, true);
-            }
             // Zeile unten: Name unter der Maus, sonst Aufforderung
             int hv = hover;
             string foot = hv == -1 ? L.T("picker.new")
-                        : hv >= 0 && hoverX ? L.T("panel.close", desktops[hv].Name)
                         : hv >= 0 ? (hv == current ? L.T("panel.current", desktops[hv].Name) : desktops[hv].Name)
                         : L.T("panel.hint");
             var fr = new Rectangle(Dpi.S(Pad), ClientSize.Height - Dpi.S(FootH), ClientSize.Width - 2 * Dpi.S(Pad), Dpi.S(FootH) - Dpi.S(4));
