@@ -4091,7 +4091,7 @@ namespace W2DTrayController
     sealed class DesktopPanel : Form
     {
         // Andi 26.12.: Kacheln größer (✕ hatte zu wenig Platz), Abstände zählen zur nächsten Kachel (kein Flackern unten)
-        const int TileW = 84, TileH = 56, Gap = 8, Pad = 14, FootH = 32, MaxCols = 8;
+        const int TileW = 84, TileH = 56, Gap = 8, GapX = 14, Pad = 14, FootH = 32, MaxCols = 8;   // GapX: waagerecht mehr Luft (Andi)
         List<DesktopInfo> desktops;
         int current;
         readonly Action<int> choose, remove;
@@ -4121,10 +4121,10 @@ namespace W2DTrayController
             int n = list.Count + 1;
             int cols = Math.Min(n, MaxCols), rows = (n + cols - 1) / cols;
             // Mindestbreite für die Zeile unten; Kacheln dann mittig
-            int rowW = cols * TileW + (cols - 1) * Gap, w = Math.Max(2 * Pad + rowW, 300), left = (w - rowW) / 2;
+            int rowW = cols * TileW + (cols - 1) * GapX, w = Math.Max(2 * Pad + rowW, 300), left = (w - rowW) / 2;
             tiles = new Rectangle[n];
             for (int i = 0; i < n; i++)
-                tiles[i] = new Rectangle(Dpi.S(left + (i % cols) * (TileW + Gap)), Dpi.S(Pad + (i / cols) * (TileH + Gap)), Dpi.S(TileW), Dpi.S(TileH));
+                tiles[i] = new Rectangle(Dpi.S(left + (i % cols) * (TileW + GapX)), Dpi.S(Pad + (i / cols) * (TileH + Gap)), Dpi.S(TileW), Dpi.S(TileH));
             ClientSize = new Size(Dpi.S(w), Dpi.S(Pad + rows * TileH + (rows - 1) * Gap + FootH));
         }
 
@@ -4197,11 +4197,11 @@ namespace W2DTrayController
         // Treffer inkl. halbem Abstand rundum – zwischen zwei Kacheln gilt die nähere, so springt die Zeile unten nicht
         int HitTest(Point p)
         {
-            int half = Dpi.S(Gap) / 2 + 1;
+            int halfX = Dpi.S(GapX) / 2 + 1, halfY = Dpi.S(Gap) / 2 + 1;
             for (int i = 0; i < tiles.Length; i++)
             {
                 var r = tiles[i];
-                r.Inflate(half, half);
+                r.Inflate(halfX, halfY);
                 if (r.Contains(p)) return i < desktops.Count ? i : -1;
             }
             return -2;
