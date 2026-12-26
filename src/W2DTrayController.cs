@@ -5380,8 +5380,13 @@ namespace W2DTrayController
                 int gap = Dpi.S(12);
                 int x = Math.Max(area.Left + gap, Math.Min(m.Left, area.Right - m.Width - gap));
                 int y = Math.Max(area.Top + gap, Math.Min(m.Top, area.Bottom - m.Height - gap));
+                // Taskleiste unten bzw. oben: fest 12 px daneben. Windows legt die Lage beim ersten Öffnen noch mit der
+                // alten Höhe fest (vor dem Ausblenden von Zeilen) – sonst schwebte das Menü dann zu hoch (Andi 26.12.)
+                var cur = Cursor.Position;
+                if (cur.Y >= area.Bottom) y = area.Bottom - m.Height - gap;
+                else if (cur.Y < area.Top) y = area.Top + gap;
                 if (x != m.Left || y != m.Top) m.Location = new Point(x, y);
-                anchorBottom = Cursor.Position.Y > area.Top + area.Height / 2;
+                anchorBottom = cur.Y > area.Top + area.Height / 2;
                 anchorY = anchorBottom ? m.Bottom : m.Top;
             };
             m.SizeChanged += (s, e) =>
