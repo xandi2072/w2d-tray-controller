@@ -2862,6 +2862,113 @@ namespace W2DTrayController
             return true;
         }
 
+        // Hauptsymbol im Tray auf jeder Skalierung in voller Breite wie bei 100 % (Andi 26.12.: bei 250 % zu klein, weil nur
+        // ganze Faktoren passten): Variante 20 beliebig skaliert, aber wie eine Schrift „gehintet“ – Außenkanten, Rahmen
+        // und Trennstrich liegen auf ganzen Pixeln, alle 1-px-Linien werden gleich dick (gerundeter Faktor), der Rest
+        // (Felder, Pfeil) teilt sich die übrigen Pixel. Stützstellen aus den Umrissen der Glyphe (Außenkontur, Felder).
+        static bool DrawHinted(Graphics g, string name, int code, RectangleF r, Color c)
+        {
+            var xs = new List<float>(); var ys = new List<float>();
+            using (var raw = new GraphicsPath())
+            {
+                raw.AddString(char.ConvertFromUtf32(code), Family, (int)FontStyle.Regular, 20, new PointF(0, 0), StringFormat.GenericTypographic);
+                using (var it = new GraphicsPathIterator(raw))
+                using (var sub = new GraphicsPath())
+                {
+                    bool closed;
+                    var figs = new List<RectangleF>();
+                    while (it.NextSubpath(sub, out closed) > 0) { figs.Add(sub.GetBounds()); sub.Reset(); }
+                    if (figs.Count < 4) return false;
+                    // kleinste Teilform = Pfeil (keine Stützstelle), alle übrigen liefern Kanten
+                    int arrow = 0;
+                    for (int i = 1; i < figs.Count; i++) if (figs[i].Width * figs[i].Height < figs[arrow].Width * figs[arrow].Height) arrow = i;
+                    for (int i = 0; i < figs.Count; i++)
+                    {
+                        if (i == arrow) continue;
+                        xs.Add((float)Math.Round(figs[i].Left, 1)); xs.Add((float)Math.Round(figs[i].Right, 1));
+                        ys.Add((float)Math.Round(figs[i].Top, 1)); ys.Add((float)Math.Round(figs[i].Bottom, 1));
+                    }
+                }
+            }
+            xs = Distinct(xs); ys = Distinct(ys);
+            float bw = xs[xs.Count - 1] - xs[0], bh = ys[ys.Count - 1] - ys[0];
+            float k = Math.Min(r.Width / bw, r.Height / bh);
+            if (k < 1f) return false;
+            int stroke = Math.Max(1, (int)Math.Round(k));
+            int W = (int)Math.Round(bw * k), H = (int)Math.Round(bh * k);
+            float tx = (float)Math.Round(r.X + (r.Width - W) / 2f), ty = (float)Math.Round(r.Y + (r.Height - H) / 2f);
+            float[] px = Fit(xs, W, stroke, tx), py = Fit(ys, H, stroke, ty);
+            using (var path = new GraphicsPath())
+            using (var brush = new SolidBrush(c))
+            {
+                path.AddString(char.ConvertFromUtf32(code), Family, (int)FontStyle.Regular, 20, new PointF(0, 0), StringFormat.GenericTypographic);
+                Adjust(name, path);
+                var pts = path.PathPoints;
+                var types = path.PathTypes;
+                for (int i = 0; i < pts.Length; i++) pts[i] = new PointF(MapAxis(pts[i].X, xs, px, k), MapAxis(pts[i].Y, ys, py, k));
+                using (var fitted = new GraphicsPath(pts, types, path.FillMode))
+                {
+                    var mode = g.SmoothingMode;
+                    var offset = g.PixelOffsetMode;
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.PixelOffsetMode = PixelOffsetMode.Half;
+                    g.FillPath(brush, fitted);
+                    g.SmoothingMode = mode;
+                    g.PixelOffsetMode = offset;
+                }
+            }
+            return true;
+        }
+
+        static List<float> Distinct(List<float> v)
+        {
+            v.Sort();
+            var o = new List<float>();
+            foreach (var x in v) if (o.Count == 0 || x - o[o.Count - 1] > 0.3f) o.Add(x);
+            return o;
+        }
+
+        // Pixellage der Stützstellen: Abstände von ~1 Raster-px (Linien) = stroke, die übrigen teilen sich den Rest
+        static float[] Fit(List<float> knots, int total, int stroke, float start)
+        {
+            int n = knots.Count;
+            var res = new float[n];
+            int strokes = 0; float interior = 0;
+            for (int i = 1; i < n; i++) { float d = knots[i] - knots[i - 1]; if (Math.Abs(d - 1f) < 0.1f) strokes++; else interior += d; }
+            int rest = Math.Max(0, total - strokes * stroke);
+            float acc = 0; int placed = 0;
+            res[0] = start;
+            float pos = start;
+            for (int i = 1; i < n; i++)
+            {
+                float d = knots[i] - knots[i - 1];
+                if (Math.Abs(d - 1f) < 0.1f) pos += stroke;
+                else
+                {
+                    acc += d;
+                    int upTo = interior > 0 ? (int)Math.Round(rest * acc / interior) : 0;
+                    pos += upTo - placed; placed = upTo;
+                }
+                res[i] = pos;
+            }
+            return res;
+        }
+
+        // Punkt zwischen zwei Stützstellen linear, außerhalb mit dem Faktor k
+        static float MapAxis(float v, List<float> knots, float[] px, float k)
+        {
+            int n = knots.Count;
+            if (v <= knots[0]) return px[0] - (knots[0] - v) * k;
+            if (v >= knots[n - 1]) return px[n - 1] + (v - knots[n - 1]) * k;
+            for (int i = 1; i < n; i++)
+                if (v <= knots[i])
+                {
+                    float t = (v - knots[i - 1]) / (knots[i] - knots[i - 1]);
+                    return px[i - 1] + t * (px[i] - px[i - 1]);
+                }
+            return px[n - 1];
+        }
+
         // Tray (alle Skalierungen): nicht krumm strecken – das legt die Linien zwischen die Pixel (100 %: grauer
         // Halbstrich rechts; 200/250 %: Linien links 3 px, rechts 1–2 px, weich). Stattdessen eine Variante mit
         // ganzzahligem 1-px-Raster (Fluent 16 und 20 px; 24/28 haben 1,5-px-Linien) um einen GANZEN Faktor vergrößert
@@ -2871,6 +2978,7 @@ namespace W2DTrayController
         {
             SortedDictionary<int, int> sizes;
             if (map == null || !map.TryGetValue(BaseName(name), out sizes)) return false;
+            if (BaseName(name) == DesktopGlyph && sizes.ContainsKey(20) && DrawHinted(g, name, sizes[20], r, c)) return true;
             GraphicsPath best = null;
             RectangleF bb = RectangleF.Empty;
             int bestK = 0;
