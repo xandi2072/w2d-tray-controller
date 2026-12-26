@@ -3013,7 +3013,7 @@ namespace W2DTrayController
             }
             g.SmoothingMode = oldSmooth;
             g.PixelOffsetMode = oldOffset;
-            return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size, false);
+            return DigitMask(number, new Rectangle(sliver + gap, top, w, h), size, false, false, 0.92f);
         }
 
         // Satz 1 „Bildschirm“ (Andi, 26.12.2026): Rahmen wie der Umriss des App-Symbols mit kleinem Querstrich darunter –
@@ -3021,11 +3021,12 @@ namespace W2DTrayController
         // Kanten auf ganzen Pixeln wie Satz 2. Rückgabe: Maske der Zahl zum Einfügen (ausgefüllt)
         static Bitmap DrawMonitorIcon(Graphics g, int number, int size, Color fg)
         {
+            // Maße nach Andis Photoshop-Entwurf (16 px): Rahmen über die volle Breite 16 × 14, 1 px Abstand, Querstrich 10 px
             int stroke = size >= 24 ? 2 : 1, lineH = size >= 24 ? 2 : 1, gap = 1;
-            int inset = Math.Max(1, (int)Math.Round(size * 0.06)), top = Math.Max(1, (int)Math.Round(size * 0.07));
-            int w = size - 2 * inset;
-            int frameH = size - 2 * top - gap - lineH;
-            float radius = Math.Max(1.4f, size * 0.12f);
+            int inset = 0, top = 0;
+            int w = size;
+            int frameH = size - gap - lineH;
+            float radius = Math.Max(1.4f, size * 0.1f);
             var outer = new RectangleF(inset, top, w, frameH);
             var inner = new RectangleF(inset + stroke, top + stroke, w - 2 * stroke, frameH - 2 * stroke);
             var oldSmooth = g.SmoothingMode;
@@ -3038,15 +3039,16 @@ namespace W2DTrayController
                 using (var o = Palette.Round(outer, radius)) ring.AddPath(o, false);
                 using (var i = Palette.Round(inner, Math.Max(0.6f, radius - stroke))) ring.AddPath(i, false);
                 g.FillPath(b, ring);
-                int lineW = (int)Math.Round(w * 0.56f);
+                int lineW = (int)Math.Round(w * 0.625f);
                 if ((w - lineW) % 2 != 0) lineW++;   // mittig auf ganzen Pixeln
                 g.FillRectangle(b, inset + (w - lineW) / 2, top + frameH + gap, lineW, lineH);
             }
             g.SmoothingMode = oldSmooth;
             g.PixelOffsetMode = oldOffset;
             var area = new Rectangle(inset + stroke, top + stroke, w - 2 * stroke, frameH - 2 * stroke);
-            // unter 24 px ohne Kantenglättung: dünne Striche wurden sonst nur halb deckend (am PC unlesbar, Andi 26.12.2026)
-            return DigitMask(number, area, size, size < 24);
+            // Ziffer wie in Andis Entwurf: Segoe UI 10 px bei 16 px (innen 12 px hoch → 0,83 × Höhe), kräftig geglättet –
+            // unter 24 px Semibold (Regular wird in Windows bei 10 px nur ein halb deckender 1-px-Strich)
+            return DigitMask(number, area, size, false, size < 24, 0.83f);
         }
 
         // Maske in Vordergrundfarbe ins Bild setzen (Deckkraft = Maximum aus Bild und Maske)
@@ -3076,23 +3078,25 @@ namespace W2DTrayController
 
         // Zahl als Maske: mit Rasterausrichtung der Schrift gezeichnet (scharfe Striche), nach dem sichtbaren Umriss
         // auf ganze Pixel mittig in area gesetzt
-        // pixelsharp: ohne Kantenglättung, aber mit Rasterausrichtung (jeder Pixel ganz an oder aus) – für kleine Größen
-        static Bitmap DigitMask(int number, Rectangle area, int size, bool pixelSharp)
+        // pixelSharp: ohne Kantenglättung (jeder Pixel ganz an oder aus); semibold: kräftigerer Schnitt;
+        // heightFactor: Schriftgröße einstellig = Faktor × Flächenhöhe
+        static Bitmap DigitMask(int number, Rectangle area, int size, bool pixelSharp, bool semibold, float heightFactor)
         {
             string text = number.ToString(CultureInfo.InvariantCulture);
             // Größe nach Andis Entwurf (26.12.2026): Segoe UI Regular 11 pt in Photoshop (72 ppi = 11 px) bei 16 px, Fläche
             // 12 px hoch → Schrift = 0,92 × Höhe (1,22 × war zu groß: die „1“ stieß oben an den Rand). Zweistellig so groß,
             // wie die Breite zulässt (Ziffernbreite ≈ 0,55 em). Vorher ~7,5 px – bei 100 %/200 % unlesbar
-            float px = text.Length == 1 ? Math.Min(area.Height * 0.92f, area.Width / 0.6f) : Math.Min(area.Height * 0.85f, area.Width / 1.15f);
+            float px = text.Length == 1 ? Math.Min(area.Height * heightFactor, area.Width / 0.6f) : Math.Min(area.Height * (heightFactor - 0.07f), area.Width / 1.15f);
             var mask = new Bitmap(size, size, PixelFormat.Format32bppArgb);
             using (var tmp = new Bitmap(size * 3, size * 3, PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(tmp))
-                using (var f = new Font("Segoe UI", px, GraphicsUnit.Pixel))
+                using (var f = new Font(semibold ? "Segoe UI Semibold" : "Segoe UI", px, GraphicsUnit.Pixel))
                 using (var b = new SolidBrush(Color.White))
                 {
                     g.Clear(Color.Transparent);
-                    g.TextRenderingHint = pixelSharp ? TextRenderingHint.SingleBitPerPixelGridFit : TextRenderingHint.AntiAliasGridFit;
+                    g.TextRenderingHint = pixelSharp ? TextRenderingHint.SingleBitPerPixelGridFit
+                                        : semibold ? TextRenderingHint.AntiAlias : TextRenderingHint.AntiAliasGridFit;
                     g.DrawString(text, f, b, size, size, StringFormat.GenericTypographic);
                 }
                 // sichtbaren Umriss suchen
