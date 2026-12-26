@@ -5359,6 +5359,10 @@ namespace W2DTrayController
 
             // wie im AV Tray Controller: mit 12 px Abstand innerhalb des Arbeitsbereichs öffnen – über bzw. neben der
             // Taskleiste und weg vom Bildschirmrand; waagerecht bleibt das Menü an der Maus (Andi, 25.12.2026)
+            // Ändert ein Klick die Zeilenzahl (Expertenmodus, Art), bleibt das Menü an der Taskleiste: die Kante zur
+            // Taskleiste hin bleibt stehen, nur die andere wandert (Andi 26.12.: schwebte sonst im Nirgendwo)
+            int anchorY = 0;
+            bool anchorBottom = true;
             m.Opened += (s, e) =>
             {
                 var area = Screen.FromPoint(Cursor.Position).WorkingArea;
@@ -5366,7 +5370,16 @@ namespace W2DTrayController
                 int x = Math.Max(area.Left + gap, Math.Min(m.Left, area.Right - m.Width - gap));
                 int y = Math.Max(area.Top + gap, Math.Min(m.Top, area.Bottom - m.Height - gap));
                 if (x != m.Left || y != m.Top) m.Location = new Point(x, y);
+                anchorBottom = Cursor.Position.Y > area.Top + area.Height / 2;
+                anchorY = anchorBottom ? m.Bottom : m.Top;
             };
+            m.SizeChanged += (s, e) =>
+            {
+                if (!m.Visible || anchorY == 0) return;
+                int y = anchorBottom ? anchorY - m.Height : anchorY;
+                if (y != m.Top) m.Location = new Point(m.Left, y);
+            };
+            m.Closed += (s, e) => anchorY = 0;
             // Klick auf einen Schalter: Menü bleibt offen, erst ein Klick woanders schließt es
             bool keepOpen = false;
             m.ItemClicked += (s, e) => keepOpen = ModernRenderer.SwitchTag.Equals(e.ClickedItem.Tag) || ModernRenderer.ChoiceTag.Equals(e.ClickedItem.Tag);
