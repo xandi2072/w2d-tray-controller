@@ -4177,15 +4177,19 @@ namespace W2DTrayController
     sealed class DesktopPanel : Form
     {
         // Andi 26.12.: Kacheln größer (✕ hatte zu wenig Platz), Abstände zählen zur nächsten Kachel (kein Flackern unten)
-        // ohne ✕ wieder kleiner und enger (Andi 26.12.), Abstände wie die Desktop-Auswahl
-        const int TileW = 72, TileH = 48, Gap = 8, GapX = 8, Pad = 14, FootH = 32, MaxCols = 8;
+        // Andi 26.12.: exakt wie die Desktop-Auswahl „Sehr klein (Leiste)“ – gleiche Maße (PickerOverlay compact),
+        // gleicher Faktor 0,8, gleiche Schriften, Farben und Strich
+        const int TileW = 88, TileH = 56, Gap = 8, GapX = 8, Pad = 20, Top = 20, FootH = 38, MinW = 340, MaxCols = 12;
+        static readonly float sc = Dpi.F * 0.8f;
+        static int Z(float v) { return (int)Math.Round(v * sc); }
+        static float Px(float pt) { return pt * 96f / 72f * sc; }
         List<DesktopInfo> desktops;
         int current;
         readonly Action<int> choose, remove;
         Rectangle[] tiles;
         int hover = -2;   // -2 keine, -1 „+“, sonst Index
-        readonly Font fNum = new Font("Segoe UI Semibold", 12f);
-        readonly Font fFoot = new Font("Segoe UI", 9f);
+        readonly Font fNum = new Font("Segoe UI Semibold", Px(20f), GraphicsUnit.Pixel);
+        readonly Font fFoot = new Font("Segoe UI", Px(9.75f), GraphicsUnit.Pixel);
         readonly ToolTip tip = new ToolTip();   // eigener Desktop-Name (falls vergeben) beim Überfahren
 
         public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose, Action<int> remove)
@@ -4208,11 +4212,11 @@ namespace W2DTrayController
             int n = list.Count + 1;
             int cols = Math.Min(n, MaxCols), rows = (n + cols - 1) / cols;
             // Mindestbreite für die Zeile unten; Kacheln dann mittig
-            int rowW = cols * TileW + (cols - 1) * GapX, w = Math.Max(2 * Pad + rowW, 300), left = (w - rowW) / 2;
+            int rowW = cols * TileW + (cols - 1) * GapX, w = Math.Max(2 * Pad + rowW, MinW), left = (w - rowW) / 2;
             tiles = new Rectangle[n];
             for (int i = 0; i < n; i++)
-                tiles[i] = new Rectangle(Dpi.S(left + (i % cols) * (TileW + GapX)), Dpi.S(Pad + (i / cols) * (TileH + Gap)), Dpi.S(TileW), Dpi.S(TileH));
-            ClientSize = new Size(Dpi.S(w), Dpi.S(Pad + rows * TileH + (rows - 1) * Gap + FootH));
+                tiles[i] = new Rectangle(Z(left + (i % cols) * (TileW + GapX)), Z(Top + (i / cols) * (TileH + Gap)), Z(TileW), Z(TileH));
+            ClientSize = new Size(Z(w), Z(Top + rows * TileH + (rows - 1) * Gap + FootH));
         }
 
         // nach dem Schließen eines Desktops: neue Liste, Panel bleibt offen (waagerecht mittig, unten bündig)
@@ -4280,7 +4284,7 @@ namespace W2DTrayController
         // Treffer inkl. halbem Abstand rundum – zwischen zwei Kacheln gilt die nähere, so springt die Zeile unten nicht
         int HitTest(Point p)
         {
-            int halfX = Dpi.S(GapX) / 2 + 1, halfY = Dpi.S(Gap) / 2 + 1;
+            int halfX = Z(GapX) / 2 + 1, halfY = Z(Gap) / 2 + 1;
             for (int i = 0; i < tiles.Length; i++)
             {
                 var r = tiles[i];
@@ -4316,7 +4320,7 @@ namespace W2DTrayController
             var g = e.Graphics;
             bool dark = Palette.Dark;
             Color bg = Bg, ui = Palette.AppColorUi, onUi = Palette.GlyphOn(ui);
-            Color fore = dark ? Color.FromArgb(245, 245, 245) : Color.FromArgb(27, 27, 27), dim = Palette.ForeDim;
+            Color fore = Palette.Fore, dim = Palette.ForeDim;   // wie die Desktop-Auswahl
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             g.Clear(bg);
@@ -4329,18 +4333,18 @@ namespace W2DTrayController
                     var t = tiles[i];
                     var r = new RectangleF(t.X + 0.5f, t.Y + 0.5f, t.Width - 1, t.Height - 1);
                     Color fill = hov || cur ? ui : Palette.Mix(bg, ui, dark ? 0.13f : 0.08f);
-                    using (var p = Palette.Round(r, Dpi.S(6)))
+                    using (var p = Palette.Round(r, Z(6)))
                     {
                         using (var b = new SolidBrush(fill)) g.FillPath(b, p);
                         if (!hov && !cur)
                             using (var pen = new Pen(dark ? ui : Palette.Mix(bg, ui, 0.9f), 1f)) g.DrawPath(pen, p);
                     }
                     using (var b = new SolidBrush(hov || cur ? onUi : fore))
-                        g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, b, new Rectangle(t.X, t.Y - Dpi.S(2), t.Width, t.Height), center);
+                        g.DrawString(isNew ? "+" : (i + 1).ToString(), fNum, b, new Rectangle(t.X, t.Y - Z(2), t.Width, t.Height), center);
                     if (cur)
                     {
-                        float bw = Dpi.S(14), bh = Math.Max(2.5f, 2.5f * Dpi.F);
-                        using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - Dpi.S(6), bw, bh), bh / 2))
+                        float bw = Z(14), bh = Math.Max(2.5f, 2.5f * sc);
+                        using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2, r.Bottom - bh - Z(6), bw, bh), bh / 2))
                         using (var b = new SolidBrush(onUi))
                             g.FillPath(b, p);
                     }
@@ -4348,8 +4352,9 @@ namespace W2DTrayController
             }
             // Zeile unten: Bedienhinweis dauerhaft (Andi 26.12.)
             string foot = L.T("panel.hint");
-            var fr = new Rectangle(Dpi.S(Pad), ClientSize.Height - Dpi.S(FootH), ClientSize.Width - 2 * Dpi.S(Pad), Dpi.S(FootH) - Dpi.S(4));
-            TextRenderer.DrawText(g, foot, fFoot, fr, dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
+            using (var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (var b = new SolidBrush(dim))
+                g.DrawString(foot, fFoot, b, new RectangleF(Z(Pad), ClientSize.Height - Z(FootH), ClientSize.Width - 2 * Z(Pad), Z(FootH)), left);
         }
 
         protected override void Dispose(bool disposing)
