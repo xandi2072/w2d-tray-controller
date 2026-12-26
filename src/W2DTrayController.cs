@@ -4092,7 +4092,8 @@ namespace W2DTrayController
     sealed class DesktopPanel : Form
     {
         // Andi 26.12.: Kacheln größer (✕ hatte zu wenig Platz), Abstände zählen zur nächsten Kachel (kein Flackern unten)
-        const int TileW = 84, TileH = 56, Gap = 8, GapX = 14, Pad = 14, FootH = 32, MaxCols = 8;   // GapX: waagerecht mehr Luft (Andi)
+        // ohne ✕ wieder kleiner und enger (Andi 26.12.), Abstände wie die Desktop-Auswahl
+        const int TileW = 72, TileH = 48, Gap = 8, GapX = 8, Pad = 14, FootH = 32, MaxCols = 8;
         List<DesktopInfo> desktops;
         int current;
         readonly Action<int> choose, remove;
@@ -4100,6 +4101,7 @@ namespace W2DTrayController
         int hover = -2;   // -2 keine, -1 „+“, sonst Index
         readonly Font fNum = new Font("Segoe UI Semibold", 12f);
         readonly Font fFoot = new Font("Segoe UI", 9f);
+        readonly ToolTip tip = new ToolTip();   // eigener Desktop-Name (falls vergeben) beim Überfahren
 
         public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose, Action<int> remove)
         {
@@ -4152,6 +4154,9 @@ namespace W2DTrayController
             {
                 hover = h;
                 Cursor = h == -2 || h == current ? Cursors.Default : Cursors.Hand;
+                // Namen nur als Tooltip und nur, wenn er vom Standard („Desktop 2“) abweicht – die Zeile unten bleibt fest
+                string name = h >= 0 && desktops[h].Name != L.T("desktop.name", h + 1) ? desktops[h].Name : null;
+                tip.SetToolTip(this, name);
                 Invalidate();
             }
         }
@@ -4256,18 +4261,15 @@ namespace W2DTrayController
                     }
                 }
             }
-            // Zeile unten: Name unter der Maus, sonst Aufforderung
-            int hv = hover;
-            string foot = hv == -1 ? L.T("picker.new")
-                        : hv >= 0 ? (hv == current ? L.T("panel.current", desktops[hv].Name) : desktops[hv].Name)
-                        : L.T("panel.hint");
+            // Zeile unten: Bedienhinweis dauerhaft (Andi 26.12.)
+            string foot = L.T("panel.hint");
             var fr = new Rectangle(Dpi.S(Pad), ClientSize.Height - Dpi.S(FootH), ClientSize.Width - 2 * Dpi.S(Pad), Dpi.S(FootH) - Dpi.S(4));
             TextRenderer.DrawText(g, foot, fFoot, fr, dim, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { fNum.Dispose(); fFoot.Dispose(); }
+            if (disposing) { fNum.Dispose(); fFoot.Dispose(); tip.Dispose(); }
             base.Dispose(disposing);
         }
     }

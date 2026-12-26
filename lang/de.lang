@@ -215,7 +215,6 @@ settings.iconStyle.label = Stil
 settings.tray.number.monitorInv = Bildschirm mit Nummer (invers)
 menu.messagesHeader = Meldungen
 panel.hint = Klick wechselt · Rechtsklick schließt den Desktop
-panel.current = {0} – aktueller Desktop
 vd.remove = Desktop schließen
 menu.expert = Expertenmodus
 menu.noKey = ohne Taste

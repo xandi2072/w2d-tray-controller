@@ -215,7 +215,6 @@ settings.iconStyle.label = Style
 settings.tray.number.monitorInv = Screen with number (inverted)
 menu.messagesHeader = Messages
 panel.hint = Click to switch · right-click to close the desktop
-panel.current = {0} – current desktop
 vd.remove = Close desktop
 menu.expert = Advanced mode
 menu.noKey = no key
