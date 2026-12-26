@@ -4398,12 +4398,44 @@ namespace W2DTrayController
         }
     }
 
+    // Link in Akzentfarbe, beim Überfahren unterstrichen; öffnet im Standardbrowser (aus AV Tray Controller)
+    class LinkText : Control
+    {
+        public string Url;
+        bool hover;
+
+        public LinkText()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            try { System.Diagnostics.Process.Start(Url); }
+            catch (Exception) { }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Palette.PrepareBackground(this, e.Graphics);
+            using (var f = new Font(Font, hover ? FontStyle.Underline : FontStyle.Regular))
+                TextRenderer.DrawText(e.Graphics, Text, f, ClientRectangle, Palette.Accent,
+                    TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+    }
+
     // =======================================================================
     // Über (Aufbau wie AboutForm im AV Tray Controller)
     // =======================================================================
     class AboutForm : ModernForm
     {
         const int W = 480, Pad = 24, IconSize = 64;   // breiter für den langen Namen
+        public const string ProjectUrl = "https://github.com/xandi2072/w2d-tray-controller";
         readonly Font titleFont, smallFont;
         readonly Bitmap logo;
         readonly string version, desc, copyright, license, iface;
@@ -4428,7 +4460,12 @@ namespace W2DTrayController
             descY = Pad + IconSize + 18;
             descH = Dpi.Logical(TextRenderer.MeasureText(desc, Font, new Size(Dpi.S(textW), 0), TextFormatFlags.WordBreak).Height);
             copyY = descY + descH + 14;
-            int y = copyY + 3 * 20 + 22;
+            // wie AV Tray Controller: Projektseite als dritte Zeile unter Copyright und Lizenz (neue Versionen, Quellcode,
+            // Fehler melden); darunter zusätzlich die erkannte Desktop-Schnittstelle (hilft bei Fehlermeldungen)
+            var link = new LinkText { Text = ProjectUrl.Replace("https://", ""), Url = ProjectUrl, Font = smallFont, Location = new Point(Pad, copyY + 40) };
+            link.Size = new Size(Dpi.Logical(TextRenderer.MeasureText(link.Text, smallFont).Width) + 4, 20);
+            Controls.Add(link);
+            int y = copyY + 4 * 20 + 22;
 
             var ok = new ModernButton { Text = L.T("common.ok"), Primary = true, DialogResult = DialogResult.OK };
             var lic = new ModernButton { Text = L.T("about.showLicense") };
@@ -4509,7 +4546,7 @@ namespace W2DTrayController
             using (var pen = new Pen(Palette.Border)) g.DrawLine(pen, Dpi.S(Pad), Dpi.S(copyY - 7), Dpi.S(W - Pad), Dpi.S(copyY - 7));
             TextRenderer.DrawText(g, copyright, smallFont, R(Pad, copyY, W - 2 * Pad, 20), Palette.ForeDim, single);
             TextRenderer.DrawText(g, license, smallFont, R(Pad, copyY + 20, W - 2 * Pad, 20), Palette.ForeDim, single);
-            TextRenderer.DrawText(g, iface, smallFont, R(Pad, copyY + 40, W - 2 * Pad, 20), Palette.ForeDim, single);
+            TextRenderer.DrawText(g, iface, smallFont, R(Pad, copyY + 60, W - 2 * Pad, 20), Palette.ForeDim, single);
         }
     }
 
