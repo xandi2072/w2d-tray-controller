@@ -5350,7 +5350,9 @@ namespace W2DTrayController
             for (int i = 0; i < miTrigger.Length; i++)
             {
                 string t = Settings.PickerTriggers[i];
-                miTrigger[i] = new NoteMenuItem(L.T("settings.picker.trigger." + t), "") { Tag = ModernRenderer.ChoiceTag };
+                // „Immer beim Ziehen“ im Menü ohne „(ohne Taste)“ – das steht rechts in der Tasten-Spalte (Andi 26.12.)
+                string label = t == Settings.TriggerAuto ? L.T("menu.trigger.auto") : L.T("settings.picker.trigger." + t);
+                miTrigger[i] = new NoteMenuItem(label, "") { Tag = ModernRenderer.ChoiceTag };
                 miTrigger[i].Click += (s, e) => { Settings.PickerTrigger = t; RefreshMenu(); if (menu != null) menu.Invalidate(true); };
             }
             // Expertenmodus: beide Kombinationen als Hinweis (Klick öffnet die Einstellungen)
@@ -5466,7 +5468,7 @@ namespace W2DTrayController
             {
                 string t = Settings.PickerTriggers[i];
                 miTrigger[i].Checked = t == Settings.PickerTrigger;
-                SetNote(miTrigger[i], t == Settings.TriggerAuto ? "" : keys);
+                SetNote(miTrigger[i], t == Settings.TriggerAuto ? L.T("menu.noKey") : keys);
             }
             miDragExpert.Checked = dragExpert;
             // einfacher Modus: Schalter; fortgeschritten: die beiden Arten mit ihrer Taste

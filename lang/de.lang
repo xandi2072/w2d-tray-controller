@@ -220,3 +220,4 @@ vd.remove = Desktop schließen
 panel.close = „{0}“ schließen – Fenster wandern auf den Nachbar-Desktop
 menu.expert = Expertenmodus
 menu.noKey = ohne Taste
+menu.trigger.auto = Immer beim Ziehen
