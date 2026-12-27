@@ -2962,7 +2962,7 @@ namespace W2DTrayController
             using (var path = new GraphicsPath())
             using (var b = new SolidBrush(c))
             {
-                path.AddString(ch, Family, (int)FontStyle.Regular, vs > 0 ? vs : 24, new PointF(0, 0), StringFormat.GenericTypographic);
+                AddGlyph(path, ch, vs > 0 ? vs : 24);
                 Adjust(name, path);
                 var bounds = path.GetBounds();
                 if (bounds.Width <= 0 || bounds.Height <= 0) return false;
@@ -2994,7 +2994,7 @@ namespace W2DTrayController
             var xs = new List<float>(); var ys = new List<float>();
             using (var raw = new GraphicsPath())
             {
-                raw.AddString(char.ConvertFromUtf32(code), Family, (int)FontStyle.Regular, 20, new PointF(0, 0), StringFormat.GenericTypographic);
+                AddGlyph(raw, char.ConvertFromUtf32(code), 20);
                 using (var it = new GraphicsPathIterator(raw))
                 using (var sub = new GraphicsPath())
                 {
@@ -3026,7 +3026,7 @@ namespace W2DTrayController
             using (var path = new GraphicsPath())
             using (var brush = new SolidBrush(c))
             {
-                path.AddString(char.ConvertFromUtf32(code), Family, (int)FontStyle.Regular, 20, new PointF(0, 0), StringFormat.GenericTypographic);
+                AddGlyph(path, char.ConvertFromUtf32(code), 20);
                 Adjust(name, path);
                 var pts = path.PathPoints;
                 var types = path.PathTypes;
@@ -3099,6 +3099,18 @@ namespace W2DTrayController
         // ganzzahligem 1-px-Raster (Fluent 16 und 20 px; 24/28 haben 1,5-px-Linien) um einen GANZEN Faktor vergrößert
         // und auf ganze Pixel gelegt: 16 px → Variante 20 ×1 (16 px breit), 32 px → 20 ×2, 40 px → 20 ×2, 48 px → 20 ×3.
         // Gewählt wird die größte Breite, die in r passt; füllt sie r zu weniger als 60 %, wie bisher einpassen.
+        // Glyphe als Umriss: 16-fach groß holen und verkleinern. Bei kleiner Größe rundet Windows die Umrisspunkte auf ganze
+        // Pixel (mit dem senkrechten Schrift-Versatz) – Ecken wurden dadurch oben runder als unten (Andi 27.12.)
+        static void AddGlyph(GraphicsPath p, string ch, float em)
+        {
+            using (var t = new GraphicsPath())
+            {
+                t.AddString(ch, Family, (int)FontStyle.Regular, em * 16f, new PointF(0, 0), StringFormat.GenericTypographic);
+                using (var m = new Matrix()) { m.Scale(1f / 16f, 1f / 16f); t.Transform(m); }
+                p.AddPath(t, false);
+            }
+        }
+
         // senkrechter Versatz des Glyphen-Rasters bei AddString (Zellen-Oberlänge minus Em, in Pixeln bei Größe em)
         // gemessen statt aus den Metriken berechnet: Oberkante des Symbols „square“ liegt im Entwurf auf einer Rasterlinie
         static float GridOffsetY(int em)
@@ -3107,7 +3119,7 @@ namespace W2DTrayController
             if (Family == null || em <= 0 || map == null || !map.TryGetValue("square", out sq) || !sq.ContainsKey(em)) return 0;
             using (var p = new GraphicsPath())
             {
-                p.AddString(char.ConvertFromUtf32(sq[em]), Family, (int)FontStyle.Regular, em, new PointF(0, 0), StringFormat.GenericTypographic);
+                AddGlyph(p, char.ConvertFromUtf32(sq[em]), em);
                 float y = p.GetBounds().Y;
                 return y - (float)Math.Round(y);   // -0,5 … 0,5 (Entwurfsrundung von ±0,02 fällt kaum ins Gewicht)
             }
@@ -3126,7 +3138,7 @@ namespace W2DTrayController
             {
                 if (kv.Key != 16 && kv.Key != 20 && kv.Key != 12) continue;
                 var path = new GraphicsPath();
-                path.AddString(char.ConvertFromUtf32(kv.Value), Family, (int)FontStyle.Regular, kv.Key, new PointF(0, 0), StringFormat.GenericTypographic);
+                AddGlyph(path, char.ConvertFromUtf32(kv.Value), kv.Key);
                 Adjust(name, path);
                 var b = path.GetBounds();
                 int k = b.Width > 0 && b.Height > 0 ? (int)Math.Floor(Math.Min((r.Width + 0.1f) / b.Width, (r.Height + 0.1f) / b.Height)) : 0;
@@ -3184,7 +3196,7 @@ namespace W2DTrayController
             using (var path = new GraphicsPath())
             using (var b = new SolidBrush(c))
             {
-                path.AddString(ch, Family, (int)FontStyle.Regular, vs > 0 ? vs : 24, new PointF(0, 0), StringFormat.GenericTypographic);
+                AddGlyph(path, ch, vs > 0 ? vs : 24);
                 var bounds = path.GetBounds();
                 if (bounds.Width <= 0 || bounds.Height <= 0) return false;
                 using (var m = new Matrix())
@@ -3213,7 +3225,7 @@ namespace W2DTrayController
             using (var path = new GraphicsPath())
             using (var b = new SolidBrush(c))
             {
-                path.AddString(ch, Family, (int)FontStyle.Regular, em, new PointF(0, 0), StringFormat.GenericTypographic);
+                AddGlyph(path, ch, em);
                 var bounds = path.GetBounds();
                 if (bounds.Width > 0 && bounds.Height > 0)
                     using (var m = new Matrix())
