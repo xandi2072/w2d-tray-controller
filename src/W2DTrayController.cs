@@ -3825,7 +3825,7 @@ namespace W2DTrayController
             int w, h;
             // Schrift kleiner im Verhältnis zur Desktop-Fläche (Andi 27.12.)
             using (var fNum = new Font("Segoe UI Semibold", 28f * scale))
-            using (var fSmallNum = new Font("Segoe UI Semibold", 15f * scale))
+            using (var fSmallNum = new Font("Segoe UI Semibold", 19f * scale))
             using (var fName = new Font("Segoe UI Semibold", 11.5f * scale))
             using (var fSub = new Font("Segoe UI", 9.5f * scale))
             {
@@ -3843,20 +3843,22 @@ namespace W2DTrayController
                         nameH = g.MeasureString("Ag", fName).Height;
                         for (int i = 0; i < n; i++) nameW = Math.Max(nameW, g.MeasureString(list[i].Name, fName, maxW).Width);
                         nameW = Math.Max(nameW, g.MeasureString(name, fName, maxW).Width);
-                        if (anyCustom) subH = g.MeasureString("Ag", fSub).Height;
+                        // zweite Zeile nur, wenn DIESER Desktop einen eigenen Namen hat (Andi 27.12.: keine leere Lücke unten)
+                        if (custom) subH = g.MeasureString("Ag", fSub).Height;
                     }
                 }
                 // eine große Desktop-Fläche (Seitenverhältnis der Kacheln der Desktop-Auswahl) bzw. alle als kleine Flächen
                 int tileW = Z(92), tileH = Z(58), pad = Z(16), gap = Z(8);
                 if (Settings.SwitchBannerSize == "xs") gap += Dpi.S(2);   // „Sehr klein“: Name 2 px tiefer (Andi)
-                int sW = Z(46), sH = Z(29), sGap = Z(6);
+                int sW = Z(60), sH = Z(38), sGap = Z(6);   // Leiste: Flächen etwas größer (Andi 27.12.)
                 int topW = all ? n * sW + (n - 1) * sGap : tileW, topH = all ? sH : tileH;
                 int dot = Z(6), dotGap = Z(6), pill = Z(16);
                 bool dots = !all && n > 1;
                 int dotsW = dots ? (n - 1) * (dot + dotGap) + pill : 0;
-                int textH = showName ? (int)Math.Ceiling(nameH) + (anyCustom ? (int)Math.Ceiling(subH) - Z(3) : 0) : 0;
+                int textH = showName ? (int)Math.Ceiling(nameH) + (custom ? (int)Math.Ceiling(subH) - Z(3) : 0) : 0;
                 int cardW = Math.Max(Z(showName ? 120 : 0), Math.Max(Math.Max(topW, dotsW), (int)Math.Ceiling(nameW)) + 2 * pad);
-                int cardH = pad + topH + (showName ? gap + textH : 0) + (dots ? Z(8) + dot : 0) + pad;
+                // unten etwas weniger Rand nach Text (die Zeilenhöhe der Schrift bringt schon Luft mit)
+                int cardH = pad + topH + (showName ? gap + textH : 0) + (dots ? Z(8) + dot : 0) + (showName && !dots ? pad - Z(5) : pad);
                 int sh = ShadowSize;
                 w = cardW + 2 * sh; h = cardH + 2 * sh;
                 bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
@@ -3874,7 +3876,7 @@ namespace W2DTrayController
                         float x = (float)Math.Round(cx - topW / 2f);
                         for (int i = 0; i < n; i++)
                         {
-                            DrawTile(g, new RectangleF(x, y, sW, sH), i, i == index, fSmallNum, color, on, bg, Z, center, 0.5f);
+                            DrawTile(g, new RectangleF(x, y, sW, sH), i, i == index, fSmallNum, color, on, bg, Z, center, 0.65f);
                             x += sW + sGap;
                         }
                     }
