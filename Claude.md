@@ -76,4 +76,4 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   Tray-Hauptsymbol deshalb 8-fach zeichnen und selbst mitteln (IconArt.Supersampled). Andi: „jetzt ist es gut“
 - **1.0.0** (27.12.2026): erstes öffentliches Release (Andi: „die App ist fertig“). GitHub: `xandi2072/w2d-tray-controller`,
   Push über Deploy-Key `~/.ssh/github_w2d_tray` (SSH-Alias `github-w2dtray`, Remote `origin`) – wie AV: Push auf `main` = Build,
-  Tag `v*` = Release (EXE + Installer). Tag nur nach Andis Okay. Programmsymbol `assets/app.ico` erzeugt das Programm selbst (`--write-icon`)
+  Tag `v*` = Release (EXE + Installer). Release v1.0.0 veröffentlicht am 27.12.2026. Nächstes Tag nur nach Andis Okay. Programmsymbol `assets/app.ico` erzeugt das Programm selbst (`--write-icon`)
