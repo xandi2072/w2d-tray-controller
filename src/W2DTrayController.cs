@@ -3027,13 +3027,14 @@ namespace W2DTrayController
             {
                 float w = bb.Width * bestK, h = bb.Height * bestK;
                 if (Math.Max(w / r.Width, h / r.Height) < 0.6f) return false;
-                // Kante auf ganze Pixel: die übrigen Linien liegen im Raster der Variante ganzzahlig dazu
-                float tx = (float)Math.Round(r.X + (r.Width - w) / 2f), ty = (float)Math.Round(r.Y + (r.Height - h) / 2f);
+                // Raster der Variante auf ganze Pixel: das Em-Quadrat ganzzahlig verschieben, nicht die Umriss-Kante – bei
+                // Symbolen mit Rundungen (Zahnrad: Umriss beginnt bei 2,25) lag sonst alles ¼ px daneben und wurde weich
+                float tx = (float)Math.Round(r.X + (r.Width - w) / 2f - bb.X * bestK);
+                float ty = (float)Math.Round(r.Y + (r.Height - h) / 2f - bb.Y * bestK);
                 using (var m = new Matrix())
                 {
                     m.Translate(tx, ty);
                     m.Scale(bestK, bestK);
-                    m.Translate(-bb.X, -bb.Y);
                     best.Transform(m);
                 }
                 // Pixel als Fläche von x bis x+1 (Half) – sonst liegt die Pixelmitte auf der ganzen Zahl und jede
@@ -4518,9 +4519,9 @@ namespace W2DTrayController
             using (var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             using (var b = new SolidBrush(dim))
                 g.DrawString(foot, fFoot, b, new RectangleF(Z(Pad), ClientSize.Height - Z(FootH), GearRect.Left - Z(Pad) - Dpi.S(4), Z(FootH)), left);
-            // Zahnrad: gedämpft wie der Hinweis, ohne Hover-Effekt (Andi 27.12.), etwas kleiner (14 statt 16); Fluent-Symbol
+            // Zahnrad: gedämpft wie der Hinweis, ohne Hover-Effekt (Andi 27.12.); Fluent-Symbol
             var gr = GearRect;
-            int gs = Dpi.S(14);
+            int gs = Dpi.S(16);
             FluentIcons.DrawFit(g, "settings", new RectangleF(gr.X + (gr.Width - gs) / 2, gr.Y + (gr.Height - gs) / 2, gs, gs), dim, true);
         }
 
