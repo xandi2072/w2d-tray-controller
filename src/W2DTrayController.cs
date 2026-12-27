@@ -46,8 +46,16 @@ namespace W2DTrayController
         public const string Id = "W2DTrayController";
 
         [STAThread]
-        static void Main()
+        static void Main(string[] args)
         {
+            // Build-Hilfe: Programmsymbol (Logo) als .ico schreiben – build.bat erzeugt so assets\app.ico aus dem Code,
+            // statt es nachzuzeichnen; Installer und EXE bekommen damit dasselbe Symbol wie das Info-Fenster
+            if (args.Length == 2 && args[0] == "--write-icon")
+            {
+                Dpi.Init();
+                IconArt.WriteIco(args[1], new[] { 16, 20, 24, 32, 40, 48, 64, 128, 256 });
+                return;
+            }
             bool created;
             using (var mutex = new Mutex(true, @"Local\" + Id, out created))
             {
@@ -3662,6 +3670,33 @@ namespace W2DTrayController
                 using (var tmp = Icon.FromHandle(h)) icon = (Icon)tmp.Clone();
                 DestroyIcon(h);
                 return icon;
+            }
+        }
+
+        // .ico mit PNG-Bildern in mehreren Größen (wie app.ico beim AV Tray Controller)
+        public static void WriteIco(string path, int[] sizes)
+        {
+            var pngs = new List<byte[]>();
+            foreach (int sz in sizes)
+                using (var bmp = Logo(sz))
+                using (var ms = new MemoryStream())
+                {
+                    bmp.Save(ms, ImageFormat.Png);
+                    pngs.Add(ms.ToArray());
+                }
+            using (var fs = new FileStream(path, FileMode.Create))
+            using (var w = new BinaryWriter(fs))
+            {
+                w.Write((ushort)0); w.Write((ushort)1); w.Write((ushort)sizes.Length);
+                int offset = 6 + 16 * sizes.Length;
+                for (int i = 0; i < sizes.Length; i++)
+                {
+                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i])); w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                    w.Write((byte)0); w.Write((byte)0); w.Write((ushort)1); w.Write((ushort)32);
+                    w.Write(pngs[i].Length); w.Write(offset);
+                    offset += pngs[i].Length;
+                }
+                foreach (var p in pngs) w.Write(p);
             }
         }
 
