@@ -6100,7 +6100,9 @@ namespace W2DTrayController
             if (!Settings.Messages) return;
             string plain = L.T("desktop.name", index + 1);
             string name = list != null && index >= 0 && index < list.Count ? list[index].Name : plain;
-            card.ShowMessage(L.T("msg.moved", index + 1), name == plain ? null : name, Palette.AppColor, index < from ? Glyph.MoveLeft : Glyph.MoveRight);
+            // eigener Name: „Auf Hallo Test verschoben“ statt Nummer + Name als zweite Zeile (Andi 27.12.)
+            string text = name == plain ? L.T("msg.moved", index + 1) : L.T("msg.movedTo", name);
+            card.ShowMessage(text, null, Palette.AppColor, index < from ? Glyph.MoveLeft : Glyph.MoveRight);
         }
 
         void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)

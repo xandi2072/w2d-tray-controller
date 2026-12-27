@@ -225,3 +225,4 @@ settings.switch.name = Show the desktop name
 settings.switch.all = Show all desktops as a bar (current one highlighted)
 settings.keys.keepFocus = Keep focus on the moved window after “stay here”
 settings.keys.keepFocus.hint = On: the shortcuts move it further or bring it back until you click something else. Off: the top window here becomes active.
+msg.movedTo = Moved to {0}
