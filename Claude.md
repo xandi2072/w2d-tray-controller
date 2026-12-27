@@ -71,3 +71,6 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   1. ~~Design der Meldungen~~ erledigt 27.12. (Andi: „alles rund“)
   2. ~~Expertenmodus im Rechtsklick-Menü~~ erledigt 27.12.: nur Hinweis „Expertenmodus“ in der Überschrift, umschalten nur in den Einstellungen
 - Info-Fenster: Zeile „Interface: …“ (erkannte Desktop-Schnittstelle + Build) bleibt so (Andi 26.12.2026)
+- Tray-Symbol-Schärfe (27.12.2026, nach vielen Runden): Fluent-Varianten 16/20 nur um ganze Faktoren bzw. „gehintet“
+  (DrawHinted) skalieren; Umrisse 16-fach groß holen (AddGlyph); GDI+-Kantenglättung ist bei 16 px asymmetrisch –
+  Tray-Hauptsymbol deshalb 8-fach zeichnen und selbst mitteln (IconArt.Supersampled). Andi: „jetzt ist es gut“
