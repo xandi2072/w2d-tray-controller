@@ -632,8 +632,10 @@ namespace W2DTrayController
             var k = (Keys)vk;
             switch (k)
             {
-                case Keys.Left: return "←";
-                case Keys.Right: return "→";
+                // Dreiecke statt dünner Pfeile – besser zu sehen, wie auf vielen Tastaturen (Andi 27.12.); U+25C4/25BA haben
+                // keine Emoji-Darstellung und sind in Segoe UI enthalten
+                case Keys.Left: return "\u25C4";
+                case Keys.Right: return "\u25BA";
                 case Keys.Up: return "↑";
                 case Keys.Down: return "↓";
                 case Keys.Space: return L.T("key.space");
@@ -5716,8 +5718,9 @@ namespace W2DTrayController
                 miTrigger[i].Click += (s, e) => { Settings.PickerTrigger = t; RefreshMenu(); if (menu != null) menu.Invalidate(true); };
             }
             // Expertenmodus: beide Kombinationen als Hinweis (nur Anzeige)
-            miDragFollow = new NoteMenuItem("→ " + L.T("menu.info.switch"), "") { Info = true };
-            miDragStay = new NoteMenuItem("→ " + L.T("menu.info.stay"), "") { Info = true };
+            // ohne Pfeil: hier ist es keine Richtung, die Einrückung zeigt die Legende
+            miDragFollow = new NoteMenuItem(L.T("menu.info.switch"), "") { Info = true };
+            miDragStay = new NoteMenuItem(L.T("menu.info.stay"), "") { Info = true };
             miFollowDrag = MakeSwitch(L.T("menu.followDrag"), () => { Settings.FollowDrag = !Settings.FollowDrag; });
             miHotkeys = MakeSwitch(L.T("menu.hotkeys"), () => { Settings.HotkeysEnabled = !Settings.HotkeysEnabled; ApplyHotkeys(true); });
             miKeyRight = new NoteMenuItem(Hotkeys.ById("right").Label, "");
@@ -5851,10 +5854,11 @@ namespace W2DTrayController
             miKeyRight.Available = miKeyLeft.Available = hk;
             miKeyRightStay.Available = miKeyLeftStay.Available = hk && keysExpert;
             // Bedeutung in der Zeile selbst: einfach „→ Nach rechts“, Expertenmodus „→ wechseln“ / „→ hier bleiben“
-            miKeyRight.Text = "→ " + (keysExpert ? L.T("menu.info.switch") : Hotkeys.ById("right").Label);
-            miKeyLeft.Text = "← " + (keysExpert ? L.T("menu.info.switch") : Hotkeys.ById("left").Label);
-            miKeyRightStay.Text = "→ " + L.T("menu.info.stay");
-            miKeyLeftStay.Text = "← " + L.T("menu.info.stay");
+            const string R = "\u25BA ", Lft = "\u25C4 ";
+            miKeyRight.Text = R + (keysExpert ? L.T("menu.info.switch") : Hotkeys.ById("right").Label);
+            miKeyLeft.Text = Lft + (keysExpert ? L.T("menu.info.switch") : Hotkeys.ById("left").Label);
+            miKeyRightStay.Text = R + L.T("menu.info.stay");
+            miKeyLeftStay.Text = Lft + L.T("menu.info.stay");
             SetNote(miKeysHead, keysExpert ? L.T("menu.expert") : "");
             miFollowKeys.Available = hk && !keysExpert;
             miFollowKeys.Checked = Settings.FollowKeys;

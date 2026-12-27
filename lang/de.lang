@@ -146,7 +146,7 @@ settings.messages.size.l = Groß
 settings.messages.duration = Anzeigedauer
 settings.switch = Meldung beim Desktop-Wechsel
 settings.switch.show = Bei jedem Desktop-Wechsel eine Meldung anzeigen
-settings.switch.hint = Erscheint bei jedem Wechsel – auch mit Strg + Win + ← / → oder über die Taskansicht.
+settings.switch.hint = Erscheint bei jedem Wechsel – auch mit Strg + Win + ◄ / ► oder über die Taskansicht.
 
 # ---------- 0.4: Ziehen/Tastenkürzel mit zwei Varianten, Farbe ----------
 menu.banner = Meldung beim Desktop-Wechsel
