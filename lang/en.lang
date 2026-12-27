@@ -146,7 +146,7 @@ settings.messages.size.l = Large
 settings.messages.duration = Duration
 settings.switch = Desktop switch message
 settings.switch.show = Show a message on every desktop switch
-settings.switch.hint = Appears on every switch – also with Ctrl + Win + ◄ / ► or via Task View.
+settings.switch.hint = Appears on every switch – also with Ctrl + Win + ← / → or via Task View.
 
 # ---------- 0.4: two variants for dragging/shortcuts, color ----------
 menu.banner = Desktop switch message

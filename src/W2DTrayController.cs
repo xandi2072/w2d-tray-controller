@@ -1325,14 +1325,16 @@ namespace W2DTrayController
                     if (main)
                     {
                         var tr = info ? new Rectangle(full.X + Dpi.S(16), full.Y, full.Width - Dpi.S(16), full.Height) : full;
-                        TextRenderer.DrawText(e.Graphics, e.Text, f, tr, c, flags);
+                        if (ArrowText.Has(e.Text)) ArrowText.Draw(e.Graphics, e.Text, f, tr.X, tr.Y + (tr.Height - FontMetrics.Height(f)) / 2, c, false);
+                        else TextRenderer.DrawText(e.Graphics, e.Text, f, tr, c, flags);
                         return;
                     }
                     if (string.IsNullOrEmpty(note)) return;
                     int top = full.Y + (full.Height - FontMetrics.Height(f)) / 2 + FontMetrics.Ascent(f) - FontMetrics.Ascent(e.TextFont);
                     int right = full.Right - Dpi.S(2);
                     var r2 = new Rectangle(full.X - Dpi.S(200), top, right - (full.X - Dpi.S(200)), FontMetrics.Height(e.TextFont));
-                    TextRenderer.DrawText(e.Graphics, note, e.TextFont, r2, Disabled,
+                    if (ArrowText.Has(note)) ArrowText.Draw(e.Graphics, note, e.TextFont, right, top, Disabled, true);
+                    else TextRenderer.DrawText(e.Graphics, note, e.TextFont, r2, Disabled,
                         (flags & ~(TextFormatFlags.VerticalCenter | TextFormatFlags.Left)) | TextFormatFlags.Top | TextFormatFlags.Right | TextFormatFlags.NoPadding);
                 }
                 return;
@@ -1422,6 +1424,74 @@ namespace W2DTrayController
             path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
             path.CloseFigure();
             return path;
+        }
+    }
+
+    // Text mit Pfeiltasten: die Zeichen ► / ◄ (aus Hotkeys.Text) werden als Fluent-Dreieck gezeichnet, der Rest als Text.
+    // Segoe UI zeichnet ►◄ als langgezogene Zeiger (Andi 27.12.: „sieht ganz schlimm aus“).
+    static class ArrowText
+    {
+        public const string Right = "\u25BA", Left = "\u25C4";
+        const TextFormatFlags Flags = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.Top | TextFormatFlags.Left | TextFormatFlags.SingleLine;
+
+        public static bool Has(string t) { return t != null && (t.IndexOf(Right[0]) >= 0 || t.IndexOf(Left[0]) >= 0); }
+
+        // für reinen Text (Meldungen, Hinweise): wieder normale Pfeile
+        public static string Plain(string t) { return t == null ? null : t.Replace(Right, "\u2192").Replace(Left, "\u2190"); }
+
+        static int ArrowW(Font f) { return Math.Max(6, (int)Math.Round(FontMetrics.Height(f) * 0.6f)); }
+
+        // Breite eines Textstücks inkl. Leerzeichen am Ende (MeasureText lässt sie sonst weg)
+        static int SegW(string seg, Font f)
+        {
+            if (seg.Length == 0) return 0;
+            int trail = seg.Length - seg.TrimEnd(' ').Length;
+            int space = TextRenderer.MeasureText("a a", f, Size.Empty, Flags).Width - TextRenderer.MeasureText("aa", f, Size.Empty, Flags).Width;
+            string core = seg.TrimEnd(' ');
+            return (core.Length > 0 ? TextRenderer.MeasureText(core, f, Size.Empty, Flags).Width : 0) + trail * space;
+        }
+
+        public static int Width(string t, Font f)
+        {
+            int w = 0;
+            foreach (var part in Split(t)) w += part == Right || part == Left ? ArrowW(f) : SegW(part, f);
+            return w;
+        }
+
+        static List<string> Split(string t)
+        {
+            var o = new List<string>();
+            var sb = new StringBuilder();
+            foreach (char ch in t)
+            {
+                if (ch == Right[0] || ch == Left[0]) { if (sb.Length > 0) { o.Add(sb.ToString()); sb.Length = 0; } o.Add(ch.ToString()); }
+                else sb.Append(ch);
+            }
+            if (sb.Length > 0) o.Add(sb.ToString());
+            return o;
+        }
+
+        // top: Oberkante der Textzeile; x: links bzw. (alignRight) rechte Kante
+        public static void Draw(Graphics g, string t, Font f, int x, int top, Color c, bool alignRight)
+        {
+            if (alignRight) x -= Width(t, f);
+            int h = FontMetrics.Height(f), aw = ArrowW(f);
+            foreach (var part in Split(t))
+            {
+                if (part == Right || part == Left)
+                {
+                    // Dreieck auf Höhe der Großbuchstaben-Mitte, Fluent „caret“ (ausgefüllt)
+                    float sz = aw, cy = top + h * 0.56f;
+                    FluentIcons.DrawFit(g, part == Right ? "caret_right_filled" : "caret_left_filled",
+                        new RectangleF(x, (float)Math.Round(cy - sz / 2f), sz, sz), c, true);
+                    x += aw;
+                }
+                else
+                {
+                    TextRenderer.DrawText(g, part, f, new Point(x, top), c, Flags);
+                    x += SegW(part, f);
+                }
+            }
         }
     }
 
@@ -2452,8 +2522,9 @@ namespace W2DTrayController
             int mark = (warn || flashing) && !recording ? Dpi.S(22) : 0;
             if (mark > 0) StatusMark.Draw(g, new RectangleF(Width - right - Dpi.S(18), (Height - Dpi.S(16)) / 2f, Dpi.S(16), Dpi.S(16)), flashing);
             string text = recording ? L.T("key.press") : Hotkeys.Text(mods, vk);
-            TextRenderer.DrawText(g, text, Font, new Rectangle(Dpi.S(11), 0, Width - Dpi.S(11) - right - mark, Height),
-                !Enabled ? Palette.Disabled : recording || vk == 0 ? Palette.ForeDim : Palette.Fore,
+            Color tc = !Enabled ? Palette.Disabled : recording || vk == 0 ? Palette.ForeDim : Palette.Fore;
+            if (ArrowText.Has(text)) ArrowText.Draw(g, text, Font, Dpi.S(11), (Height - FontMetrics.Height(Font)) / 2, tc, false);
+            else TextRenderer.DrawText(g, text, Font, new Rectangle(Dpi.S(11), 0, Width - Dpi.S(11) - right - mark, Height), tc,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
     }
@@ -2746,7 +2817,10 @@ namespace W2DTrayController
             // Desktop schließen im Panel am Tray-Symbol
             "dismiss:12=F367,16=F368,20=F369,24=F36A,28=F36B,32=F3F3,48=F400",
             // Zahnrad im Desktop-Panel (zu den Einstellungen)
-            "settings:16=F6A8,20=F6A9,24=F6AA,28=F6AB,32=EA94,48=EA95"
+            "settings:16=F6A8,20=F6A9,24=F6AA,28=F6AB,32=EA94,48=EA95",
+            // Pfeiltasten als Dreieck (Text-Zeichen ► ◄ sahen in Segoe UI schlimm aus – Andi 27.12.)
+            "caret_right_filled:12=F267,16=F268,20=F269,24=F26A",
+            "caret_left_filled:12=F263,16=F264,20=F265,24=F266"
         };
 
         static bool? loaded;
@@ -5589,7 +5663,7 @@ namespace W2DTrayController
                 if (vk == 0) continue;
                 // Hotkeys.Win/Alt/Ctrl/Shift entsprechen MOD_WIN/ALT/CONTROL/SHIFT
                 if (Native.RegisterHotKey(Handle, a.Code, mods | MOD_NOREPEAT, vk)) registered.Add(a.Code);
-                else { Taken.Add(a.Id); failed.Add(Hotkeys.Text(mods, vk)); }
+                else { Taken.Add(a.Id); failed.Add(ArrowText.Plain(Hotkeys.Text(mods, vk))); }
             }
             return failed;
         }
@@ -5815,7 +5889,7 @@ namespace W2DTrayController
             if (ni != null) ni.Note = note;
             if (hi != null) hi.Note = note;
             int em = Math.Max(1, TextRenderer.MeasureText(" ", Theme.MenuFont).Width);
-            int n = Math.Max(4, TextRenderer.MeasureText(note, Theme.MenuFont).Width / em + 2);
+            int n = Math.Max(4, (ArrowText.Has(note) ? ArrowText.Width(note, Theme.MenuFont) : TextRenderer.MeasureText(note, Theme.MenuFont).Width) / em + 2);
             item.ShortcutKeyDisplayString = new string(' ', n);
             item.ShowShortcutKeys = true;
         }
