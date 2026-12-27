@@ -6421,7 +6421,7 @@ namespace W2DTrayController
                 }
                 RevealGhostTarget();
                 if (follow) Native.SetForegroundWindow(hwnd);
-                else Moved(index, list, current);   // ohne Mitwechseln ist „current“ noch der Ausgangs-Desktop
+                else { FocusCurrentDesktop(hwnd); Moved(index, list, current); }   // ohne Mitwechseln ist „current“ noch der Ausgangs-Desktop
             }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
             finally { RevealGhostTarget(); }
@@ -6435,6 +6435,49 @@ namespace W2DTrayController
         }
 
         // ---------- Tastenkürzel ----------
+
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong")] static extern int GetWindowLongW(IntPtr hwnd, int index);
+        [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetInt(IntPtr hwnd, int attr, out int value, int size);
+
+        // Nach dem Verschieben ohne Wechsel: Windows lässt das verschobene Fenster im Vordergrund, obwohl es jetzt auf
+        // einem anderen Desktop liegt – ein zweites Tastenkürzel schob es dann weiter (Andi 27.12.). Deshalb den Fokus an
+        // das oberste sichtbare Fenster dieses Desktops geben (Fenster anderer Desktops sind „cloaked“), sonst an den Desktop.
+        static void FocusCurrentDesktop(IntPtr moved)
+        {
+            IntPtr target = IntPtr.Zero;
+            for (IntPtr w = GetWindow(moved, 0 /* GW_HWNDFIRST */); w != IntPtr.Zero; w = GetWindow(w, 2 /* GW_HWNDNEXT */))
+            {
+                if (w == moved || !IsWindowVisible(w) || IsIconic(w) || GetWindowTextLength(w) == 0) continue;
+                int ex = GetWindowLongW(w, -20 /* GWL_EXSTYLE */);
+                if ((ex & 0x80 /* WS_EX_TOOLWINDOW */) != 0 || (ex & 0x08000000 /* WS_EX_NOACTIVATE */) != 0) continue;
+                int cloaked;
+                if (DwmGetInt(w, 14 /* DWMWA_CLOAKED */, out cloaked, sizeof(int)) == 0 && cloaked != 0) continue;
+                if (IsShellWindow(w)) continue;
+                uint pid;
+                Native.GetWindowThreadProcessId(w, out pid);
+                if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) continue;
+                target = w;
+                break;
+            }
+            if (target == IntPtr.Zero) target = GetShellWindow();
+            if (target == IntPtr.Zero) return;
+            if (Native.SetForegroundWindow(target)) return;
+            // Vordergrund-Sperre (z. B. nach dem Ziehen mit der Maus): kurz an den Eingabe-Thread des Vordergrunds hängen
+            uint dummy;
+            uint fgThread = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out dummy), me = GetCurrentThreadId();
+            if (fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true))
+            {
+                Native.SetForegroundWindow(target);
+                AttachThreadInput(me, fgThread, false);
+            }
+        }
 
         static bool IsShellWindow(IntPtr hwnd)
         {
@@ -6479,7 +6522,7 @@ namespace W2DTrayController
                     s.MoveWindow(hwnd, target, follow);
                 }
                 if (follow) Native.SetForegroundWindow(hwnd);
-                else Moved(target, list, current);
+                else { FocusCurrentDesktop(hwnd); Moved(target, list, current); }
             }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
         }
