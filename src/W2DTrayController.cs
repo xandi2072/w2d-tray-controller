@@ -3839,6 +3839,7 @@ namespace W2DTrayController
                 }
                 // Desktop-Fläche im Seitenverhältnis der Kacheln der Desktop-Auswahl (88 × 56)
                 int tileW = Z(92), tileH = Z(58), pad = Z(16), gap = Z(8);   // Desktop-Fläche deutlich größer (Andi 27.12.)
+                if (Settings.SwitchBannerSize == "xs") gap += Dpi.S(2);   // „Sehr klein“: Name 2 px tiefer (Andi)
                 // Punkte für alle Desktops (aktueller als längliche Marke in App-Farbe) – wieder drin (Andi 27.12.)
                 int dot = Z(6), dotGap = Z(6), pill = Z(16);
                 int dotsW = n > 1 ? (n - 1) * (dot + dotGap) + pill : 0;
