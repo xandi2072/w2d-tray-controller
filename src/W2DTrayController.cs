@@ -3818,7 +3818,6 @@ namespace W2DTrayController
             int n = list == null ? 0 : list.Count;
             string plain = L.T("desktop.name", index + 1);
             string name = index >= 0 && index < n ? list[index].Name : plain;
-            bool custom = name != plain;
             // Optionen (Andi 27.12.): Name zeigen; alle Desktops als Leiste statt nur des Ziels (dann ohne Punkte)
             bool showName = Settings.SwitchBannerName, all = Settings.SwitchBannerAll && n > 1;
             Bitmap bmp;
@@ -3827,24 +3826,18 @@ namespace W2DTrayController
             using (var fNum = new Font("Segoe UI Semibold", 28f * scale))
             using (var fSmallNum = new Font("Segoe UI Semibold", 19f * scale))
             using (var fName = new Font("Segoe UI Semibold", 11.5f * scale))
-            using (var fSub = new Font("Segoe UI", 9.5f * scale))
             {
-                float nameW = 0, nameH = 0, subH = 0;
-                bool anyCustom = custom;
+                float nameW = 0, nameH = 0;
                 using (var tmp = new Bitmap(1, 1))
                 using (var g = Graphics.FromImage(tmp))
                 {
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     int maxW = Math.Min(Z(440), wa.Width / 2);
-                    for (int i = 0; i < n; i++)
-                        if (list[i].Name != L.T("desktop.name", i + 1)) anyCustom = true;
                     if (showName)
                     {
                         nameH = g.MeasureString("Ag", fName).Height;
                         for (int i = 0; i < n; i++) nameW = Math.Max(nameW, g.MeasureString(list[i].Name, fName, maxW).Width);
                         nameW = Math.Max(nameW, g.MeasureString(name, fName, maxW).Width);
-                        // zweite Zeile nur, wenn DIESER Desktop einen eigenen Namen hat (Andi 27.12.: keine leere Lücke unten)
-                        if (custom) subH = g.MeasureString("Ag", fSub).Height;
                     }
                 }
                 // eine große Desktop-Fläche (Seitenverhältnis der Kacheln der Desktop-Auswahl) bzw. alle als kleine Flächen
@@ -3855,7 +3848,8 @@ namespace W2DTrayController
                 int dot = Z(6), dotGap = Z(6), pill = Z(16);
                 bool dots = !all && n > 1;
                 int dotsW = dots ? (n - 1) * (dot + dotGap) + pill : 0;
-                int textH = showName ? (int)Math.Ceiling(nameH) + (custom ? (int)Math.Ceiling(subH) - Z(3) : 0) : 0;
+                // nur der Name – „Desktop 2“ darunter entfällt, die Nummer steht ja in der Fläche (Andi 27.12.)
+                int textH = showName ? (int)Math.Ceiling(nameH) : 0;
                 int cardW = Math.Max(Z(showName ? 120 : 0), Math.Max(Math.Max(topW, dotsW), (int)Math.Ceiling(nameW)) + 2 * pad);
                 // unten etwas weniger Rand nach Text (die Zeilenhöhe der Schrift bringt schon Luft mit)
                 int cardH = pad + topH + (showName ? gap + textH : 0) + (dots ? Z(8) + dot : 0) + (showName && !dots ? pad - Z(5) : pad);
@@ -3886,9 +3880,6 @@ namespace W2DTrayController
                         y += gap;
                         using (var b = new SolidBrush(CardFore))
                             g.DrawString(name, fName, b, new RectangleF(sh + pad, y, cardW - 2 * pad, nameH), center);
-                        if (custom)
-                            using (var b = new SolidBrush(CardDim))
-                                g.DrawString(plain, fSub, b, new RectangleF(sh + pad, y + nameH - Z(3), cardW - 2 * pad, subH), center);
                         y += textH;
                     }
                     if (dots)
