@@ -29,8 +29,8 @@ using WinTimer = System.Windows.Forms.Timer;
 [assembly: AssemblyTitle("Window2Desktop Tray Controller")]
 [assembly: AssemblyProduct("Window2Desktop Tray Controller")]
 [assembly: AssemblyCopyright("© 2026 Andreas Stegmann")]
-[assembly: AssemblyVersion("0.5.0.0")]
-[assembly: AssemblyFileVersion("0.5.0.0")]
+[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion("1.0.0.0")]
 
 namespace W2DTrayController
 {
