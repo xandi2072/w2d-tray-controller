@@ -4398,7 +4398,7 @@ namespace W2DTrayController
         void Track(Point p)
         {
             bool gear = GearRect.Contains(p);
-            if (gear != hoverGear) { hoverGear = gear; Invalidate(); }
+            hoverGear = gear;
             int h = gear ? -2 : HitTest(p);
             var cur = gear || (h != -2 && h != current) ? Cursors.Hand : Cursors.Default;
             if (Cursor != cur) Cursor = cur;
@@ -4518,14 +4518,10 @@ namespace W2DTrayController
             using (var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             using (var b = new SolidBrush(dim))
                 g.DrawString(foot, fFoot, b, new RectangleF(Z(Pad), ClientSize.Height - Z(FootH), GearRect.Left - Z(Pad) - Dpi.S(4), Z(FootH)), left);
-            // Zahnrad: gedämpft, beim Überfahren hinterlegt und in Schriftfarbe (Symbol aus dem Fluent-Set)
+            // Zahnrad: gedämpft wie der Hinweis, ohne Hover-Effekt (Andi 27.12.), etwas kleiner (14 statt 16); Fluent-Symbol
             var gr = GearRect;
-            if (hoverGear)
-                using (var p = Palette.Round(new RectangleF(gr.X, gr.Y, gr.Width, gr.Height), Dpi.S(4)))
-                using (var b = new SolidBrush(dark ? Color.FromArgb(60, 60, 60) : Color.FromArgb(232, 232, 232)))
-                    g.FillPath(b, p);
-            int gs = Dpi.S(16);
-            FluentIcons.DrawFit(g, "settings", new RectangleF(gr.X + (gr.Width - gs) / 2, gr.Y + (gr.Height - gs) / 2, gs, gs), hoverGear ? fore : dim, true);
+            int gs = Dpi.S(14);
+            FluentIcons.DrawFit(g, "settings", new RectangleF(gr.X + (gr.Width - gs) / 2, gr.Y + (gr.Height - gs) / 2, gs, gs), dim, true);
         }
 
         protected override void Dispose(bool disposing)
