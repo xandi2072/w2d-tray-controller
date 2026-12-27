@@ -1439,7 +1439,9 @@ namespace W2DTrayController
         // für reinen Text (Meldungen, Hinweise): wieder normale Pfeile
         public static string Plain(string t) { return t == null ? null : t.Replace(Right, "\u2192").Replace(Left, "\u2190"); }
 
-        static int ArrowW(Font f) { return Math.Max(6, (int)Math.Round(FontMetrics.Height(f) * 0.6f)); }
+        // Kasten nur so breit wie das Dreieck (sonst zu viel Luft nach „+ “), Höhe wie ein Großbuchstabe
+        static int ArrowW(Font f) { return Math.Max(4, (int)Math.Round(FontMetrics.Height(f) * 0.36f)); }
+        static int ArrowH(Font f) { return Math.Max(6, (int)Math.Round(FontMetrics.Height(f) * 0.6f)); }
 
         // Breite eines Textstücks inkl. Leerzeichen am Ende (MeasureText lässt sie sonst weg)
         static int SegW(string seg, Font f)
@@ -1480,10 +1482,11 @@ namespace W2DTrayController
             {
                 if (part == Right || part == Left)
                 {
-                    // Dreieck auf Höhe der Großbuchstaben-Mitte, Fluent „caret“ (ausgefüllt)
-                    float sz = aw, cy = top + h * 0.56f;
+                    // Dreieck auf Höhe der Großbuchstaben-Mitte (Grundlinie minus halbe Versalhöhe ≈ 0,35 em), Fluent „caret“
+                    float em = f.SizeInPoints * 96f / 72f * Dpi.F;
+                    float ah = ArrowH(f), cy = top + FontMetrics.Ascent(f) - 0.35f * em;
                     FluentIcons.DrawFit(g, part == Right ? "caret_right_filled" : "caret_left_filled",
-                        new RectangleF(x, (float)Math.Round(cy - sz / 2f), sz, sz), c, true);
+                        new RectangleF(x, (float)Math.Round(cy - ah / 2f), aw, ah), c, true);
                     x += aw;
                 }
                 else
