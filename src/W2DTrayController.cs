@@ -1484,10 +1484,10 @@ namespace W2DTrayController
                 {
                     if (afterText) x -= Dpi.S(1);   // nach Text 1 px näher heran (Andi 27.12.)
                     afterText = false;
-                    // Dreieck auf Höhe der Großbuchstaben-Mitte (Grundlinie minus halbe Versalhöhe ≈ 0,35 em), Fluent „caret“
+                    // Zeichen auf Höhe der Großbuchstaben-Mitte (Grundlinie minus halbe Versalhöhe ≈ 0,35 em), Fluent „chevron“
                     float em = f.SizeInPoints * 96f / 72f * Dpi.F;
                     float ah = ArrowH(f), cy = top + FontMetrics.Ascent(f) - 0.35f * em;
-                    FluentIcons.DrawFit(g, part == Right ? "caret_right_filled" : "caret_left_filled",
+                    FluentIcons.DrawFit(g, part == Right ? "chevron_right_filled" : "chevron_left_filled",
                         new RectangleF(x, (float)Math.Round(cy - ah / 2f), aw, ah), c, true);
                     x += aw;
                 }
@@ -2824,9 +2824,9 @@ namespace W2DTrayController
             "dismiss:12=F367,16=F368,20=F369,24=F36A,28=F36B,32=F3F3,48=F400",
             // Zahnrad im Desktop-Panel (zu den Einstellungen)
             "settings:16=F6A8,20=F6A9,24=F6AA,28=F6AB,32=EA94,48=EA95",
-            // Pfeiltasten als Dreieck (Text-Zeichen ► ◄ sahen in Segoe UI schlimm aus – Andi 27.12.)
-            "caret_right_filled:12=F267,16=F268,20=F269,24=F26A",
-            "caret_left_filled:12=F263,16=F264,20=F265,24=F266"
+            // Pfeiltasten als > < (Text-Zeichen ► ◄ sahen in Segoe UI schlimm aus, dann Dreieck, dann Chevron – Andi 27.12.)
+            "chevron_right_filled:12=F2AE,16=F2AF,20=F2B0,24=F2B1,28=F2B2,32=F0335,48=F2B3",
+            "chevron_left_filled:12=F2A8,16=F2A9,20=F2AA,24=F2AB,28=F2AC,32=F0334,48=F2AD"
         };
 
         static bool? loaded;
