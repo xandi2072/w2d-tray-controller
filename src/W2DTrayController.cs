@@ -5624,7 +5624,7 @@ namespace W2DTrayController
 
         ToolStripMenuItem miHotkeys, miMessages, miBanner, miFollowDrag, miFollowKeys;
         NoteMenuItem miDragFollow, miDragStay, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay;
-        ToolStripMenuItem miDragExpert, miKeysExpert;
+        HeaderMenuItem miDragHead, miKeysHead;   // rechts „Expertenmodus“, falls aktiv
         NoteMenuItem[] miTrigger;
         DesktopPanel panel;
         DateTime panelClosed = DateTime.MinValue;
@@ -5700,23 +5700,23 @@ namespace W2DTrayController
             miKeyRightStay = new NoteMenuItem(Hotkeys.ById("right").Label, "");
             miKeyLeftStay = new NoteMenuItem(Hotkeys.ById("left").Label, "");
             foreach (var k in new[] { miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay }) k.Info = true;   // nur Anzeige
-            // Expertenmodus je Abschnitt direkt im Menü umschaltbar – zeigt zugleich, in welchem Modus man ist
-            miDragExpert = MakeSwitch(L.T("menu.expert"), () => { Settings.DragExpert = !Settings.DragExpert; ReopenSettings(); });
-            miKeysExpert = MakeSwitch(L.T("menu.expert"), () => { Settings.KeysExpert = !Settings.KeysExpert; ApplyHotkeys(true); ReopenSettings(); });
+            // Expertenmodus nur als Hinweis rechts in der Überschrift – umschalten nur in den Einstellungen (Andi 27.12.)
+            miDragHead = new HeaderMenuItem(L.T("menu.drag"), null);
+            miKeysHead = new HeaderMenuItem(L.T("menu.keys"), null);
             miFollowKeys = MakeSwitch(L.T("menu.followKeys"), () => { Settings.FollowKeys = !Settings.FollowKeys; });
             miMessages = MakeSwitch(L.T("menu.messages"), () => { Settings.Messages = !Settings.Messages; });
             miBanner = MakeSwitch(L.T("menu.banner"), () => { Settings.SwitchBanner = !Settings.SwitchBanner; });
             var settingsItem = new ToolStripMenuItem(L.T("menu.settings"), null, (s, e) => ShowSettings(0));
             var quitItem = new ToolStripMenuItem(L.T("menu.quit"), null, (s, e) => Quit());
 
-            m.Items.Add(new HeaderMenuItem(L.T("menu.drag"), null));
+            m.Items.Add(miDragHead);
             m.Items.AddRange(miTrigger);
             m.Items.AddRange(new ToolStripItem[]
             {
-                // Expertenmodus direkt über dem Schalter, den er ausgraut – darunter die Tasten als Legende (Andi 26.12.)
-                miDragExpert, miFollowDrag, miDragFollow, miDragStay, new ToolStripSeparator(),
-                new HeaderMenuItem(L.T("menu.keys"), null),
-                miHotkeys, miKeysExpert, miFollowKeys, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay,
+                // einfacher Modus: Schalter „danach wechseln“; Expertenmodus: stattdessen die Tasten als Legende
+                miFollowDrag, miDragFollow, miDragStay, new ToolStripSeparator(),
+                miKeysHead,
+                miHotkeys, miKeyRight, miKeyLeft, miKeyRightStay, miKeyLeftStay, miFollowKeys,
                 new ToolStripSeparator(),
                 new HeaderMenuItem(L.T("menu.messagesHeader"), null),
                 miMessages, miBanner, new ToolStripSeparator(),
@@ -5780,9 +5780,12 @@ namespace W2DTrayController
         }
 
         // grauer Zusatz rechts (Tastenname); Platz über Geviert-Leerzeichen in der Tastenkürzel-Spalte reservieren
-        static void SetNote(NoteMenuItem item, string note)
+        static void SetNote(ToolStripMenuItem item, string note)
         {
-            item.Note = note;
+            var ni = item as NoteMenuItem;
+            var hi = item as HeaderMenuItem;
+            if (ni != null) ni.Note = note;
+            if (hi != null) hi.Note = note;
             int em = Math.Max(1, TextRenderer.MeasureText(" ", Theme.MenuFont).Width);
             int n = Math.Max(4, TextRenderer.MeasureText(note, Theme.MenuFont).Width / em + 2);
             item.ShortcutKeyDisplayString = new string(' ', n);
@@ -5801,10 +5804,10 @@ namespace W2DTrayController
                 miTrigger[i].Checked = t == Settings.PickerTrigger;
                 SetNote(miTrigger[i], t == Settings.TriggerAuto ? L.T("menu.noKey") : keys);
             }
-            miDragExpert.Checked = dragExpert;
+            SetNote(miDragHead, dragExpert ? L.T("menu.expert") : "");
             // einfacher Modus: Schalter; fortgeschritten: die beiden Arten mit ihrer Taste
             // (bei „immer beim Ziehen“ ist „wechseln“ ohne Taste – nur „hier bleiben“ hat eine)
-            miFollowDrag.Enabled = !dragExpert;   // im Expertenmodus nur ausgegraut, nicht ausgeblendet (Menü hüpft weniger)
+            miFollowDrag.Available = !dragExpert;
             miFollowDrag.Checked = Settings.FollowDrag;
             SetNote(miDragFollow, DragCombo.Text(Settings.DragFollow));
             SetNote(miDragStay, DragCombo.Text(Settings.DragStay));
@@ -5827,10 +5830,8 @@ namespace W2DTrayController
             miKeyLeft.Text = "← " + (keysExpert ? L.T("menu.info.switch") : Hotkeys.ById("left").Label);
             miKeyRightStay.Text = "→ " + L.T("menu.info.stay");
             miKeyLeftStay.Text = "← " + L.T("menu.info.stay");
-            miKeysExpert.Available = hk;
-            miKeysExpert.Checked = keysExpert;
-            miFollowKeys.Available = hk;
-            miFollowKeys.Enabled = !keysExpert;
+            SetNote(miKeysHead, keysExpert ? L.T("menu.expert") : "");
+            miFollowKeys.Available = hk && !keysExpert;
             miFollowKeys.Checked = Settings.FollowKeys;
             miMessages.Checked = Settings.Messages;
             miBanner.Checked = Settings.SwitchBanner;
