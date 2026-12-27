@@ -68,6 +68,6 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   (Art der Auswahl, Expertenmodus, „Danach zum Ziel-Desktop wechseln“ ausgegraut im Expertenmodus, Tasten als eingerückte Legende),
   Meldungsgrößen XS/S/M/L, Positionsfeld 3 × 3 / am Mauszeiger, App-Symbol invers, Tray-Symbol gehintet auf allen Skalierungen
 - **Offen für 27.12.2026 (Andi):**
-  1. Design der Meldungen (Statusmeldung / Meldung beim Desktop-Wechsel) nochmal überarbeiten
-  2. Klären, wie Expertenmodus / einfacher Modus im Rechtsklick-Menü dargestellt werden („besser, aber nicht optimal“)
+  1. ~~Design der Meldungen~~ erledigt 27.12. (Andi: „alles rund“)
+  2. ~~Expertenmodus im Rechtsklick-Menü~~ erledigt 27.12.: nur Hinweis „Expertenmodus“ in der Überschrift, umschalten nur in den Einstellungen
 - Info-Fenster: Zeile „Interface: …“ (erkannte Desktop-Schnittstelle + Build) bleibt so (Andi 26.12.2026)
