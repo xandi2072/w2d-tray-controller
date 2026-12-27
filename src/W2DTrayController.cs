@@ -3817,7 +3817,7 @@ namespace W2DTrayController
             Bitmap bmp;
             int w, h;
             // Schrift kleiner im Verhältnis zur Desktop-Fläche (Andi 27.12.)
-            using (var fNum = new Font("Segoe UI Semibold", 20f * scale))
+            using (var fNum = new Font("Segoe UI Semibold", 28f * scale))
             using (var fName = new Font("Segoe UI Semibold", 11.5f * scale))
             using (var fSub = new Font("Segoe UI", 9.5f * scale))
             {
@@ -3838,7 +3838,7 @@ namespace W2DTrayController
                     if (anyCustom) subH = g.MeasureString("Ag", fSub).Height;
                 }
                 // Desktop-Fläche im Seitenverhältnis der Kacheln der Desktop-Auswahl (88 × 56)
-                int tileW = Z(66), tileH = Z(42), pad = Z(16), gap = Z(6);
+                int tileW = Z(92), tileH = Z(58), pad = Z(16), gap = Z(8);   // Desktop-Fläche deutlich größer (Andi 27.12.)
                 // Punkte für alle Desktops (aktueller als längliche Marke in App-Farbe) – wieder drin (Andi 27.12.)
                 int dot = Z(6), dotGap = Z(6), pill = Z(16);
                 int dotsW = n > 1 ? (n - 1) * (dot + dotGap) + pill : 0;
@@ -3859,13 +3859,13 @@ namespace W2DTrayController
                     // Desktop-Fläche: App-Farbe, Zahl etwas über der Mitte, Strich unten (wie aktueller Desktop in der Auswahl)
                     var tile = new RectangleF((float)Math.Round(cx - tileW / 2f), y, tileW, tileH);
                     using (var b = new SolidBrush(color))
-                    using (var p = Palette.Round(tile, Z(7)))
+                    using (var p = Palette.Round(tile, Z(9)))
                         g.FillPath(b, p);
                     using (var b = new SolidBrush(on))
-                        g.DrawString((index + 1).ToString(), fNum, b, new RectangleF(tile.X, tile.Y - Z(2), tile.Width, tile.Height), center);
-                    float bw = Z(16), bh = Math.Max(2.5f, 3f * Dpi.F * scale);
+                        g.DrawString((index + 1).ToString(), fNum, b, new RectangleF(tile.X, tile.Y - Z(3), tile.Width, tile.Height), center);
+                    float bw = Z(20), bh = Math.Max(2.5f, 3.5f * Dpi.F * scale);
                     using (var b = new SolidBrush(on))
-                    using (var p = Palette.Round(new RectangleF(cx - bw / 2f, tile.Bottom - bh - Z(6), bw, bh), bh / 2))
+                    using (var p = Palette.Round(new RectangleF(cx - bw / 2f, tile.Bottom - bh - Z(8), bw, bh), bh / 2))
                         g.FillPath(b, p);
                     y += tileH + gap;
                     using (var b = new SolidBrush(CardFore))
