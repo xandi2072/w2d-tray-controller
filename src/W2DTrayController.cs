@@ -1486,7 +1486,7 @@ namespace W2DTrayController
                     afterText = false;
                     // Dreieck auf Höhe der Großbuchstaben-Mitte (Grundlinie minus halbe Versalhöhe ≈ 0,35 em), Fluent „caret“
                     float em = f.SizeInPoints * 96f / 72f * Dpi.F;
-                    float ah = ArrowH(f), cy = top + FontMetrics.Ascent(f) - 0.35f * em - Dpi.S(1);   // 1 px höher (Andi)
+                    float ah = ArrowH(f), cy = top + FontMetrics.Ascent(f) - 0.35f * em;
                     FluentIcons.DrawFit(g, part == Right ? "caret_right_filled" : "caret_left_filled",
                         new RectangleF(x, (float)Math.Round(cy - ah / 2f), aw, ah), c, true);
                     x += aw;
