@@ -1,6 +1,7 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Tastenkürzel: Schalter „Nach „hier bleiben“ Fokus beim verschobenen Fenster lassen“ (Standard an) – die Kürzel rechnen vom Desktop des Fensters aus, es lässt sich so weiter schieben oder zurückholen; aus = oberstes Fenster hier wird aktiv. Nach dem Ziehen mit „hier bleiben“ wird immer das oberste Fenster hier aktiv
 - Meldung beim Desktop-Wechsel: Optionen „Namen des Desktops anzeigen“ und „Alle Desktops als Leiste zeigen“
 - Desktop-Panel: „+“ legt einen neuen Desktop an, man bleibt aber auf dem aktuellen (Panel bleibt offen) – wie die Taskansicht
 - Reiter „Meldungen“ heißt jetzt „Benachrichtigungen“ („Notifications“)

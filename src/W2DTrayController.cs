@@ -367,6 +367,9 @@ namespace W2DTrayController
         public static bool HotkeysEnabled { get { return GetBool("Hotkeys", true); } set { PutBool("Hotkeys", value); } }
         public static bool KeysExpert { get { return GetBool("KeysExpert", false); } set { PutBool("KeysExpert", value); } }
         public static bool FollowKeys { get { return GetBool("FollowKeys", true); } set { PutBool("FollowKeys", value); } }
+        // Andi 27.12.: nach „hier bleiben“ per Tastenkürzel den Fokus beim verschobenen Fenster lassen – die Kürzel rechnen
+        // dann vom Desktop des Fensters aus (weiter schieben / zurückholen); aus = Fokus an das oberste Fenster hier
+        public static bool KeysKeepFocus { get { return GetBool("KeysKeepFocus", true); } set { PutBool("KeysKeepFocus", value); } }
 
         // ---------- Meldungen ----------
         public static bool Messages { get { return GetBool("Messages", true); } set { PutBool("Messages", value); } }
@@ -903,6 +906,23 @@ namespace W2DTrayController
                 finally { Release(view); }
             }
             finally { ReleaseAll(ptrs); }
+        }
+
+        // Desktop eines Fensters (Index in list, -1 = unbekannt) – über die dokumentierte Schnittstelle IVirtualDesktopManager
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnHwndOutGuid(IntPtr self, IntPtr hwnd, out Guid id);
+        public static int DesktopOfWindow(IntPtr hwnd, List<DesktopInfo> list)
+        {
+            Guid clsid = new Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A"), iid = new Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B");
+            IntPtr vdm;
+            if (Native.CoCreateInstance(ref clsid, IntPtr.Zero, 0x17, ref iid, out vdm) < 0 || vdm == IntPtr.Zero) return -1;
+            try
+            {
+                Guid id;
+                if (((FnHwndOutGuid)Slot(vdm, 4, typeof(FnHwndOutGuid)))(vdm, hwnd, out id) < 0) return -1;   // GetWindowDesktopId
+                for (int i = 0; i < list.Count; i++) if (list[i].Id == id) return i;
+                return -1;
+            }
+            finally { Release(vdm); }
         }
 
         // Wechselt auf Desktop index (0-basiert) – für das Desktop-Panel am Tray-Symbol
@@ -5124,7 +5144,12 @@ namespace W2DTrayController
                 stayBoxes.Add(sb);
                 y += 36;
             }
-            y = AddHint(p, L.T("settings.keys.hint"), y + 6);
+            // Fokus nach „hier bleiben“ (Andi 27.12.)
+            var keep = new ToggleSwitch { Text = L.T("settings.keys.keepFocus"), Checked = Settings.KeysKeepFocus, Location = new Point(16, y + 6), Width = W - 32 };
+            p.Controls.Add(keep);
+            keep.CheckedChanged += (s, e) => Settings.KeysKeepFocus = keep.Checked;
+            y = AddHint(p, L.T("settings.keys.keepFocus.hint"), y + 34);
+            y = AddHint(p, L.T("settings.keys.hint"), y + 8);
             p.Height = y + 12;
             UpdateTaken();
 
@@ -5971,7 +5996,7 @@ namespace W2DTrayController
                 case 0: names = new[] { "ThemeMode", "IconLook", "IconEffect", "Color", "ColorCustom", "TrayNumber", "TrayNumberStyle" }; break;   // eigene Farbe wieder neutral („+“)
                 case 1: names = new[] { "DragFollow", "DragStay", "DragExpert", "FollowDrag", "PickerTrigger", "PickerSize", "PickerPosition", "PickerAtMouse", "PickerDistance", "ShrinkMode", "ShrinkSize", "ShowNewTile" }; break;
                 case 2:
-                    var list = new List<string> { "Hotkeys", "KeysExpert", "FollowKeys" };
+                    var list = new List<string> { "Hotkeys", "KeysExpert", "FollowKeys", "KeysKeepFocus" };
                     foreach (var a in Hotkeys.Actions) list.Add("HK." + a.Id);
                     names = list.ToArray();
                     break;
@@ -6506,22 +6531,35 @@ namespace W2DTrayController
             bool follow = Settings.KeysExpert ? !stayCode : Settings.FollowKeys;
             try
             {
-                int target, current;
+                int target, current, here = -1;
                 List<DesktopInfo> list;
                 using (var s = VDSession.Open())
                 {
                     list = s.GetDesktops(out current);
-                    if (baseCode == Hotkeys.CodeLeft) target = current - 1;
-                    else if (baseCode == Hotkeys.CodeRight) target = current + 1;
+                    here = current;
+                    // Ausgangspunkt ist der Desktop des Fensters – nach „hier bleiben“ mit behaltenem Fokus liegt es woanders
+                    // und lässt sich so weiter schieben oder zurückholen (Andi 27.12.)
+                    int from = VDSession.DesktopOfWindow(hwnd, list);
+                    if (from < 0) from = current;
+                    if (baseCode == Hotkeys.CodeLeft) target = from - 1;
+                    else if (baseCode == Hotkeys.CodeRight) target = from + 1;
                     else target = baseCode - Hotkeys.CodeDesktop1;
-                    if (target < 0 || target >= list.Count || target == current)
+                    if (target < 0 || target >= list.Count || target == from)
                     {
                         System.Media.SystemSounds.Beep.Play();
                         return;
                     }
                     s.MoveWindow(hwnd, target, follow);
+                    current = from;   // für das Richtungs-Symbol der Meldung
                 }
                 if (follow) Native.SetForegroundWindow(hwnd);
+                else if (Settings.KeysKeepFocus)
+                {
+                    // Fokus bleibt (macht Windows selbst). Nur wenn es zurück auf diesem Desktop ist, sichtbar nach vorn holen –
+                    // ein Fenster auf einem anderen Desktop zu aktivieren, ließe Windows dorthin wechseln
+                    if (target == here) Native.SetForegroundWindow(hwnd);
+                    Moved(target, list, current);
+                }
                 else { FocusCurrentDesktop(hwnd); Moved(target, list, current); }
             }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
