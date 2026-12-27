@@ -2716,7 +2716,9 @@ namespace W2DTrayController
             // gefüllter Rahmen für den aktuellen Desktop im Tray (Zahl wird ausgestanzt)
             "square_filled:12=EB7C,16=EB7D,20=EB7E,24=EB7F,28=EB80,32=EB81,48=EB82",
             // Desktop schließen im Panel am Tray-Symbol
-            "dismiss:12=F367,16=F368,20=F369,24=F36A,28=F36B,32=F3F3,48=F400"
+            "dismiss:12=F367,16=F368,20=F369,24=F36A,28=F36B,32=F3F3,48=F400",
+            // Zahnrad im Desktop-Panel (zu den Einstellungen)
+            "settings:16=F6A8,20=F6A9,24=F6AA,28=F6AB,32=EA94,48=EA95"
         };
 
         static bool? loaded;
@@ -4366,15 +4368,17 @@ namespace W2DTrayController
         List<DesktopInfo> desktops;
         int current;
         readonly Action<int> choose, remove;
+        readonly Action openSettings;
+        bool hoverGear;   // Maus über dem Zahnrad rechts unten
         Rectangle[] tiles;
         int hover = -2;   // -2 keine, -1 „+“, sonst Index
         readonly Font fNum = new Font("Segoe UI Semibold", Px(20f), GraphicsUnit.Pixel);
         readonly Font fFoot = new Font("Segoe UI", Px(9.75f), GraphicsUnit.Pixel);
         readonly ToolTip tip = new ToolTip();   // eigener Desktop-Name (falls vergeben) beim Überfahren
 
-        public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose, Action<int> remove)
+        public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose, Action<int> remove, Action openSettings)
         {
-            this.choose = choose; this.remove = remove;
+            this.choose = choose; this.remove = remove; this.openSettings = openSettings;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -4416,13 +4420,26 @@ namespace W2DTrayController
         // Schließen per Rechtsklick (Andi 26.12.: ohne ✕ – ruhiger); den letzten Desktop gibt es immer
         bool CanClose { get { return desktops.Count > 1; } }
 
+        // Zahnrad rechts in der Zeile unten (Andi 27.12.): öffnet die Einstellungen
+        Rectangle GearRect
+        {
+            get
+            {
+                int z = Dpi.S(28);
+                return new Rectangle(ClientSize.Width - Z(Pad) - z + Dpi.S(6), ClientSize.Height - Z(FootH) + (Z(FootH) - z) / 2, z, z);
+            }
+        }
+
         void Track(Point p)
         {
-            int h = HitTest(p);
+            bool gear = GearRect.Contains(p);
+            if (gear != hoverGear) { hoverGear = gear; Invalidate(); }
+            int h = gear ? -2 : HitTest(p);
+            var cur = gear || (h != -2 && h != current) ? Cursors.Hand : Cursors.Default;
+            if (Cursor != cur) Cursor = cur;
             if (h != hover)
             {
                 hover = h;
-                Cursor = h == -2 || h == current ? Cursors.Default : Cursors.Hand;
                 // Namen nur als Tooltip und nur, wenn er vom Standard („Desktop 2“) abweicht – die Zeile unten bleibt fest
                 string name = h >= 0 && desktops[h].Name != L.T("desktop.name", h + 1) ? desktops[h].Name : null;
                 tip.SetToolTip(this, name);
@@ -4480,12 +4497,13 @@ namespace W2DTrayController
             base.OnMouseMove(e);
         }
 
-        protected override void OnMouseLeave(EventArgs e) { if (hover != -2) { hover = -2; Invalidate(); } base.OnMouseLeave(e); }
+        protected override void OnMouseLeave(EventArgs e) { if (hover != -2 || hoverGear) { hover = -2; hoverGear = false; Invalidate(); } base.OnMouseLeave(e); }
 
         protected override void OnMouseClick(MouseEventArgs e)
         {
             base.OnMouseClick(e);
             Track(e.Location);
+            if (hoverGear && e.Button == MouseButtons.Left) { Close(); openSettings(); return; }
             int h = hover;
             if (h == -2) return;
             // Rechtsklick auf eine Kachel schließt den Desktop ebenso wie das ✕ (Panel bleibt offen)
@@ -4534,7 +4552,15 @@ namespace W2DTrayController
             string foot = L.T("panel.hint");
             using (var left = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             using (var b = new SolidBrush(dim))
-                g.DrawString(foot, fFoot, b, new RectangleF(Z(Pad), ClientSize.Height - Z(FootH), ClientSize.Width - 2 * Z(Pad), Z(FootH)), left);
+                g.DrawString(foot, fFoot, b, new RectangleF(Z(Pad), ClientSize.Height - Z(FootH), GearRect.Left - Z(Pad) - Dpi.S(4), Z(FootH)), left);
+            // Zahnrad: gedämpft, beim Überfahren hinterlegt und in Schriftfarbe (Symbol aus dem Fluent-Set)
+            var gr = GearRect;
+            if (hoverGear)
+                using (var p = Palette.Round(new RectangleF(gr.X, gr.Y, gr.Width, gr.Height), Dpi.S(4)))
+                using (var b = new SolidBrush(dark ? Color.FromArgb(60, 60, 60) : Color.FromArgb(232, 232, 232)))
+                    g.FillPath(b, p);
+            int gs = Dpi.S(16);
+            FluentIcons.DrawFit(g, "settings", new RectangleF(gr.X + (gr.Width - gs) / 2, gr.Y + (gr.Height - gs) / 2, gs, gs), hoverGear ? fore : dim, true);
         }
 
         protected override void Dispose(bool disposing)
@@ -5803,7 +5829,7 @@ namespace W2DTrayController
             int current;
             try { using (var s = VDSession.Open()) list = s.GetDesktops(out current); }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); return; }
-            panel = new DesktopPanel(list, current, SwitchFromPanel, RemoveFromPanel);
+            panel = new DesktopPanel(list, current, SwitchFromPanel, RemoveFromPanel, () => ShowSettings(0));
             panel.FormClosed += (s2, e2) => { panelClosed = DateTime.Now; var p = panel; panel = null; if (p != null) p.Dispose(); };
             panel.ShowNear(Cursor.Position);
         }
