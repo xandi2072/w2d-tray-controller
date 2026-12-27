@@ -3016,7 +3016,9 @@ namespace W2DTrayController
             xs = Distinct(xs); ys = Distinct(ys);
             float bw = xs[xs.Count - 1] - xs[0], bh = ys[ys.Count - 1] - ys[0];
             float k = Math.Min(r.Width / bw, r.Height / bh);
-            if (k < 1f) return false;
+            // ganzzahliger Faktor (100 %, 200 %): unverändert im Raster der Variante zeichnen (DrawNative) – das Hinting
+            // brachte dort nichts, verschob aber offenbar Innenteile um Bruchteile (Andi 27.12.: oben runder als unten)
+            if (k < 0.98f || Math.Abs(k - (float)Math.Round(k)) < 0.03f) return false;
             int stroke = Math.Max(1, (int)Math.Round(k));
             int W = (int)Math.Round(bw * k), H = (int)Math.Round(bh * k);
             float tx = (float)Math.Round(r.X + (r.Width - W) / 2f), ty = (float)Math.Round(r.Y + (r.Height - H) / 2f);
@@ -3097,6 +3099,20 @@ namespace W2DTrayController
         // ganzzahligem 1-px-Raster (Fluent 16 und 20 px; 24/28 haben 1,5-px-Linien) um einen GANZEN Faktor vergrößert
         // und auf ganze Pixel gelegt: 16 px → Variante 20 ×1 (16 px breit), 32 px → 20 ×2, 40 px → 20 ×2, 48 px → 20 ×3.
         // Gewählt wird die größte Breite, die in r passt; füllt sie r zu weniger als 60 %, wie bisher einpassen.
+        // senkrechter Versatz des Glyphen-Rasters bei AddString (Zellen-Oberlänge minus Em, in Pixeln bei Größe em)
+        // gemessen statt aus den Metriken berechnet: Oberkante des Symbols „square“ liegt im Entwurf auf einer Rasterlinie
+        static float GridOffsetY(int em)
+        {
+            SortedDictionary<int, int> sq;
+            if (Family == null || em <= 0 || map == null || !map.TryGetValue("square", out sq) || !sq.ContainsKey(em)) return 0;
+            using (var p = new GraphicsPath())
+            {
+                p.AddString(char.ConvertFromUtf32(sq[em]), Family, (int)FontStyle.Regular, em, new PointF(0, 0), StringFormat.GenericTypographic);
+                float y = p.GetBounds().Y;
+                return y - (float)Math.Round(y);   // -0,5 … 0,5 (Entwurfsrundung von ±0,02 fällt kaum ins Gewicht)
+            }
+        }
+
         static bool DrawNative(Graphics g, string name, RectangleF r, Color c)
         {
             SortedDictionary<int, int> sizes;
@@ -3104,7 +3120,7 @@ namespace W2DTrayController
             if (BaseName(name) == DesktopGlyph && sizes.ContainsKey(20) && DrawHinted(g, name, sizes[20], r, c)) return true;
             GraphicsPath best = null;
             RectangleF bb = RectangleF.Empty;
-            int bestK = 0;
+            int bestK = 0, bestSizeEm = 0;
             bool bestPreferred = false;
             foreach (var kv in sizes)
             {
@@ -3122,7 +3138,7 @@ namespace W2DTrayController
                 if (k >= 1 && (prefer20 || (better && !keep20)))
                 {
                     if (best != null) best.Dispose();
-                    best = path; bb = b; bestK = k; bestPreferred = prefer20;
+                    best = path; bb = b; bestK = k; bestPreferred = prefer20; bestSizeEm = kv.Key;
                 }
                 else path.Dispose();
             }
@@ -3132,10 +3148,12 @@ namespace W2DTrayController
             {
                 float w = bb.Width * bestK, h = bb.Height * bestK;
                 if (Math.Max(w / r.Width, h / r.Height) < 0.6f) return false;
-                // Raster der Variante auf ganze Pixel: das Em-Quadrat ganzzahlig verschieben, nicht die Umriss-Kante – bei
-                // Symbolen mit Rundungen (Zahnrad: Umriss beginnt bei 2,25) lag sonst alles ¼ px daneben und wurde weich
+                // Raster der Variante auf ganze Pixel legen, nicht die Umriss-Kante – bei Symbolen mit Rundungen (Zahnrad:
+                // Umriss beginnt bei 2,25) lag sonst alles ¼ px daneben. Senkrecht liegt das Raster bei GDI+ um den Überhang
+                // der Schrift-Oberlänge versetzt (Windows-Ascent 545 statt 500 Einheiten) – diesen Bruchteil mit ausgleichen.
+                float oy = GridOffsetY(bestSizeEm);
                 float tx = (float)Math.Round(r.X + (r.Width - w) / 2f - bb.X * bestK);
-                float ty = (float)Math.Round(r.Y + (r.Height - h) / 2f - bb.Y * bestK);
+                float ty = (float)Math.Round(r.Y + (r.Height - h) / 2f - (bb.Y - oy) * bestK) - oy * bestK;
                 using (var m = new Matrix())
                 {
                     m.Translate(tx, ty);
