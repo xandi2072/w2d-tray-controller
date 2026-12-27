@@ -1443,14 +1443,12 @@ namespace W2DTrayController
         static int ArrowW(Font f) { return Math.Max(4, (int)Math.Round(FontMetrics.Height(f) * 0.36f)); }
         static int ArrowH(Font f) { return Math.Max(6, (int)Math.Round(FontMetrics.Height(f) * 0.6f)); }
 
-        // Breite eines Textstücks inkl. Leerzeichen am Ende (MeasureText lässt sie sonst weg)
+        // Vorschub eines Textstücks inkl. Leerzeichen am Ende: mit angehängtem „x“ messen und dessen Breite abziehen
+        // (genauer als Leerzeichenbreite schätzen – vorher stand das Dreieck zu weit vom „+“ weg)
         static int SegW(string seg, Font f)
         {
             if (seg.Length == 0) return 0;
-            int trail = seg.Length - seg.TrimEnd(' ').Length;
-            int space = TextRenderer.MeasureText("a a", f, Size.Empty, Flags).Width - TextRenderer.MeasureText("aa", f, Size.Empty, Flags).Width;
-            string core = seg.TrimEnd(' ');
-            return (core.Length > 0 ? TextRenderer.MeasureText(core, f, Size.Empty, Flags).Width : 0) + trail * space;
+            return TextRenderer.MeasureText(seg + "x", f, Size.Empty, Flags).Width - TextRenderer.MeasureText("x", f, Size.Empty, Flags).Width;
         }
 
         public static int Width(string t, Font f)
@@ -1477,14 +1475,18 @@ namespace W2DTrayController
         public static void Draw(Graphics g, string t, Font f, int x, int top, Color c, bool alignRight)
         {
             if (alignRight) x -= Width(t, f);
-            int h = FontMetrics.Height(f), aw = ArrowW(f);
+            int aw = ArrowW(f);
+            bool afterText = false;
+            if (alignRight && t.EndsWith(Right) || alignRight && t.EndsWith(Left)) x += Dpi.S(1);   // rechte Kante bleibt bündig
             foreach (var part in Split(t))
             {
                 if (part == Right || part == Left)
                 {
+                    if (afterText) x -= Dpi.S(1);   // nach Text 1 px näher heran (Andi 27.12.)
+                    afterText = false;
                     // Dreieck auf Höhe der Großbuchstaben-Mitte (Grundlinie minus halbe Versalhöhe ≈ 0,35 em), Fluent „caret“
                     float em = f.SizeInPoints * 96f / 72f * Dpi.F;
-                    float ah = ArrowH(f), cy = top + FontMetrics.Ascent(f) - 0.35f * em;
+                    float ah = ArrowH(f), cy = top + FontMetrics.Ascent(f) - 0.35f * em - Dpi.S(1);   // 1 px höher (Andi)
                     FluentIcons.DrawFit(g, part == Right ? "caret_right_filled" : "caret_left_filled",
                         new RectangleF(x, (float)Math.Round(cy - ah / 2f), aw, ah), c, true);
                     x += aw;
@@ -1493,6 +1495,7 @@ namespace W2DTrayController
                 {
                     TextRenderer.DrawText(g, part, f, new Point(x, top), c, Flags);
                     x += SegW(part, f);
+                    afterText = true;
                 }
             }
         }
