@@ -1,6 +1,8 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Meldung beim Desktop-Wechsel: Optionen „Namen des Desktops anzeigen“ und „Alle Desktops als Leiste zeigen“
+- Desktop-Panel: „+“ legt einen neuen Desktop an, man bleibt aber auf dem aktuellen (Panel bleibt offen) – wie die Taskansicht
 - Reiter „Meldungen“ heißt jetzt „Benachrichtigungen“ („Notifications“)
 - Statusmeldung: S/M/L wie AV Tray Controller, XS kleiner; Symbol zeigt die Richtung ([→|] nach rechts, [|←] nach links verschoben)
 - Meldung beim Desktop-Wechsel in allen Größen: oben Desktop-Fläche (App-Farbe, Zahl, Strich), darunter Name

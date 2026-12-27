@@ -401,6 +401,9 @@ namespace W2DTrayController
         }
         // große Einblendung bei jedem Desktop-Wechsel
         public static bool SwitchBanner { get { return GetBool("SwitchBanner", true); } set { PutBool("SwitchBanner", value); } }
+        // Andi 27.12.: Name des Desktops in der Meldung zeigen (aus = kompakter); alle Desktops als Leiste statt nur des Ziels
+        public static bool SwitchBannerName { get { return GetBool("SwitchBannerName", true); } set { PutBool("SwitchBannerName", value); } }
+        public static bool SwitchBannerAll { get { return GetBool("SwitchBannerAll", false); } set { PutBool("SwitchBannerAll", value); } }
         public static int SwitchBannerDuration
         {
             get { return Math.Max(500, Math.Min(5000, GetInt("SwitchBannerDuration", 1000))); }
@@ -3809,43 +3812,51 @@ namespace W2DTrayController
             float scale = Settings.ScaleOf(Settings.SwitchBannerSize);
             Func<float, int> Z = v => (int)Math.Round(v * Dpi.F * scale);
             var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
+            bool dark = Palette.Dark;
             Color color = Palette.AppColor, on = Palette.GlyphOn(color);
+            Color bg = dark ? Color.FromArgb(38, 38, 38) : Color.White;
             int n = list == null ? 0 : list.Count;
             string plain = L.T("desktop.name", index + 1);
             string name = index >= 0 && index < n ? list[index].Name : plain;
             bool custom = name != plain;
+            // Optionen (Andi 27.12.): Name zeigen; alle Desktops als Leiste statt nur des Ziels (dann ohne Punkte)
+            bool showName = Settings.SwitchBannerName, all = Settings.SwitchBannerAll && n > 1;
             Bitmap bmp;
             int w, h;
             // Schrift kleiner im Verhältnis zur Desktop-Fläche (Andi 27.12.)
             using (var fNum = new Font("Segoe UI Semibold", 28f * scale))
+            using (var fSmallNum = new Font("Segoe UI Semibold", 15f * scale))
             using (var fName = new Font("Segoe UI Semibold", 11.5f * scale))
             using (var fSub = new Font("Segoe UI", 9.5f * scale))
             {
-                float nameW = 0, nameH, subH = 0;
+                float nameW = 0, nameH = 0, subH = 0;
                 bool anyCustom = custom;
                 using (var tmp = new Bitmap(1, 1))
                 using (var g = Graphics.FromImage(tmp))
                 {
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     int maxW = Math.Min(Z(440), wa.Width / 2);
-                    nameH = g.MeasureString("Ag", fName).Height;
                     for (int i = 0; i < n; i++)
-                    {
-                        nameW = Math.Max(nameW, g.MeasureString(list[i].Name, fName, maxW).Width);
                         if (list[i].Name != L.T("desktop.name", i + 1)) anyCustom = true;
+                    if (showName)
+                    {
+                        nameH = g.MeasureString("Ag", fName).Height;
+                        for (int i = 0; i < n; i++) nameW = Math.Max(nameW, g.MeasureString(list[i].Name, fName, maxW).Width);
+                        nameW = Math.Max(nameW, g.MeasureString(name, fName, maxW).Width);
+                        if (anyCustom) subH = g.MeasureString("Ag", fSub).Height;
                     }
-                    nameW = Math.Max(nameW, g.MeasureString(name, fName, maxW).Width);
-                    if (anyCustom) subH = g.MeasureString("Ag", fSub).Height;
                 }
-                // Desktop-Fläche im Seitenverhältnis der Kacheln der Desktop-Auswahl (88 × 56)
-                int tileW = Z(92), tileH = Z(58), pad = Z(16), gap = Z(8);   // Desktop-Fläche deutlich größer (Andi 27.12.)
+                // eine große Desktop-Fläche (Seitenverhältnis der Kacheln der Desktop-Auswahl) bzw. alle als kleine Flächen
+                int tileW = Z(92), tileH = Z(58), pad = Z(16), gap = Z(8);
                 if (Settings.SwitchBannerSize == "xs") gap += Dpi.S(2);   // „Sehr klein“: Name 2 px tiefer (Andi)
-                // Punkte für alle Desktops (aktueller als längliche Marke in App-Farbe) – wieder drin (Andi 27.12.)
+                int sW = Z(46), sH = Z(29), sGap = Z(6);
+                int topW = all ? n * sW + (n - 1) * sGap : tileW, topH = all ? sH : tileH;
                 int dot = Z(6), dotGap = Z(6), pill = Z(16);
-                int dotsW = n > 1 ? (n - 1) * (dot + dotGap) + pill : 0;
-                int cardW = Math.Max(Z(120), Math.Max(Math.Max(tileW, dotsW), (int)Math.Ceiling(nameW)) + 2 * pad);
-                int cardH = pad + tileH + gap + (int)Math.Ceiling(nameH) + (anyCustom ? (int)Math.Ceiling(subH) - Z(3) : 0)
-                            + (n > 1 ? Z(8) + dot : 0) + pad;
+                bool dots = !all && n > 1;
+                int dotsW = dots ? (n - 1) * (dot + dotGap) + pill : 0;
+                int textH = showName ? (int)Math.Ceiling(nameH) + (anyCustom ? (int)Math.Ceiling(subH) - Z(3) : 0) : 0;
+                int cardW = Math.Max(Z(showName ? 120 : 0), Math.Max(Math.Max(topW, dotsW), (int)Math.Ceiling(nameW)) + 2 * pad);
+                int cardH = pad + topH + (showName ? gap + textH : 0) + (dots ? Z(8) + dot : 0) + pad;
                 int sh = ShadowSize;
                 w = cardW + 2 * sh; h = cardH + 2 * sh;
                 bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
@@ -3857,34 +3868,37 @@ namespace W2DTrayController
                     g.Clear(Color.Transparent);
                     DrawCard(g, new RectangleF(sh, sh, cardW, cardH), Z(14));
                     float cx = sh + cardW / 2f, y = sh + pad;
-                    // Desktop-Fläche: App-Farbe, Zahl etwas über der Mitte, Strich unten (wie aktueller Desktop in der Auswahl)
-                    var tile = new RectangleF((float)Math.Round(cx - tileW / 2f), y, tileW, tileH);
-                    using (var b = new SolidBrush(color))
-                    using (var p = Palette.Round(tile, Z(9)))
-                        g.FillPath(b, p);
-                    using (var b = new SolidBrush(on))
-                        g.DrawString((index + 1).ToString(), fNum, b, new RectangleF(tile.X, tile.Y - Z(3), tile.Width, tile.Height), center);
-                    float bw = Z(20), bh = Math.Max(2.5f, 3.5f * Dpi.F * scale);
-                    using (var b = new SolidBrush(on))
-                    using (var p = Palette.Round(new RectangleF(cx - bw / 2f, tile.Bottom - bh - Z(8), bw, bh), bh / 2))
-                        g.FillPath(b, p);
-                    y += tileH + gap;
-                    using (var b = new SolidBrush(CardFore))
-                        g.DrawString(name, fName, b, new RectangleF(sh + pad, y, cardW - 2 * pad, nameH), center);
-                    y += nameH - Z(3);
-                    if (custom)
-                        using (var b = new SolidBrush(CardDim))
-                            g.DrawString(plain, fSub, b, new RectangleF(sh + pad, y, cardW - 2 * pad, subH), center);
-                    if (n > 1)
+                    if (!all) DrawTile(g, new RectangleF((float)Math.Round(cx - tileW / 2f), y, tileW, tileH), index, true, fNum, color, on, bg, Z, center, 1f);
+                    else
                     {
-                        // gleiche Rechnung wie bei cardH: Punkte 8 px unter Name bzw. zweiter Zeile
-                        y = sh + pad + tileH + gap + (float)Math.Ceiling(nameH) + (anyCustom ? (float)Math.Ceiling(subH) - Z(3) : 0) + Z(8);
+                        float x = (float)Math.Round(cx - topW / 2f);
+                        for (int i = 0; i < n; i++)
+                        {
+                            DrawTile(g, new RectangleF(x, y, sW, sH), i, i == index, fSmallNum, color, on, bg, Z, center, 0.5f);
+                            x += sW + sGap;
+                        }
+                    }
+                    y += topH;
+                    if (showName)
+                    {
+                        y += gap;
+                        using (var b = new SolidBrush(CardFore))
+                            g.DrawString(name, fName, b, new RectangleF(sh + pad, y, cardW - 2 * pad, nameH), center);
+                        if (custom)
+                            using (var b = new SolidBrush(CardDim))
+                                g.DrawString(plain, fSub, b, new RectangleF(sh + pad, y + nameH - Z(3), cardW - 2 * pad, subH), center);
+                        y += textH;
+                    }
+                    if (dots)
+                    {
+                        // Punkte für alle Desktops, aktueller als längliche Marke in App-Farbe
+                        y += Z(8);
                         float x = cx - dotsW / 2f;
                         for (int i = 0; i < n; i++)
                         {
                             bool cur = i == index;
                             float dw = cur ? pill : dot;
-                            using (var b = new SolidBrush(cur ? color : Color.FromArgb(Palette.Dark ? 90 : 70, CardFore)))
+                            using (var b = new SolidBrush(cur ? color : Color.FromArgb(dark ? 90 : 70, CardFore)))
                             using (var p = Palette.Round(new RectangleF(x, y, dw, dot), dot / 2f))
                                 g.FillPath(b, p);
                             x += dw + dotGap;
@@ -3894,6 +3908,30 @@ namespace W2DTrayController
             }
             Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
             Present(bmp, pos.X, pos.Y);
+        }
+
+        // Desktop-Fläche wie in der Desktop-Auswahl: aktueller voll in App-Farbe mit Strich, andere mit Rahmen und leichter
+        // Füllung in App-Farbe. k: Maße des Strichs relativ zur großen Fläche (Leiste = 0,5)
+        static void DrawTile(Graphics g, RectangleF r, int i, bool cur, Font f, Color color, Color on, Color bg,
+                             Func<float, int> Z, StringFormat center, float k)
+        {
+            bool dark = Palette.Dark;
+            using (var p = Palette.Round(r, Z(k < 1 ? 6 : 9)))
+            {
+                using (var b = new SolidBrush(cur ? color : Palette.Mix(bg, color, dark ? 0.13f : 0.08f))) g.FillPath(b, p);
+                if (!cur)
+                    using (var pen = new Pen(dark ? color : Palette.Mix(bg, color, 0.9f), 1f))
+                        g.DrawPath(pen, p);
+            }
+            using (var b = new SolidBrush(cur ? on : CardFore))
+                g.DrawString((i + 1).ToString(), f, b, new RectangleF(r.X, r.Y - Z(3 * k), r.Width, r.Height), center);
+            if (cur)
+            {
+                float bw = Z(20 * k), bh = Math.Max(2f, Z(35 * k) / 10f);   // 3,5 px × k × Skalierung
+                using (var b = new SolidBrush(on))
+                using (var p = Palette.Round(new RectangleF(r.X + (r.Width - bw) / 2f, r.Bottom - bh - Z(8 * k), bw, bh), bh / 2))
+                    g.FillPath(b, p);
+            }
         }
     }
 
@@ -4355,7 +4393,7 @@ namespace W2DTrayController
         List<DesktopInfo> desktops;
         int current;
         readonly Action<int> choose, remove;
-        readonly Action openSettings;
+        readonly Action openSettings, add;
         bool hoverGear;   // Maus über dem Zahnrad rechts unten
         Rectangle[] tiles;
         int hover = -2;   // -2 keine, -1 „+“, sonst Index
@@ -4363,9 +4401,9 @@ namespace W2DTrayController
         readonly Font fFoot = new Font("Segoe UI", Px(9.75f), GraphicsUnit.Pixel);
         readonly ToolTip tip = new ToolTip();   // eigener Desktop-Name (falls vergeben) beim Überfahren
 
-        public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose, Action<int> remove, Action openSettings)
+        public DesktopPanel(List<DesktopInfo> list, int current, Action<int> choose, Action<int> remove, Action add, Action openSettings)
         {
-            this.choose = choose; this.remove = remove; this.openSettings = openSettings;
+            this.choose = choose; this.remove = remove; this.add = add; this.openSettings = openSettings;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             TopMost = true;
@@ -4496,6 +4534,9 @@ namespace W2DTrayController
             // Rechtsklick auf eine Kachel schließt den Desktop ebenso wie das ✕ (Panel bleibt offen)
             if (e.Button == MouseButtons.Right) { if (h >= 0 && CanClose) remove(h); return; }
             if (e.Button != MouseButtons.Left) return;
+            // „+“: neuen Desktop anlegen, aber hier bleiben – Panel bleibt offen (wie „Neuer Desktop“ in der Taskansicht;
+            // Andi 27.12.: man will meist gleich ein Fenster hinüberschieben)
+            if (h == -1) { add(); return; }
             Close();
             if (h != current) choose(h);
         }
@@ -5163,8 +5204,16 @@ namespace W2DTrayController
                 () => Settings.SwitchBannerSize, v => Settings.SwitchBannerSize = v,
                 () => Settings.SwitchBannerDuration, v => Settings.SwitchBannerDuration = v, 10,
                 app.PreviewBanner);
-            banner.CheckedChanged += (s, e) => { Settings.SwitchBanner = banner.Checked; if (banner.Checked) app.PreviewBanner(); };
-            y = AddHint(p, L.T("settings.switch.hint"), y + 4);
+            // Darstellung der Meldung: Name ja/nein, alle Desktops als Leiste (Andi 27.12.)
+            var showName = new ToggleSwitch { Text = L.T("settings.switch.name"), Checked = Settings.SwitchBannerName, Location = new Point(16, y + 4), Width = W - 32 };
+            var showAll = new ToggleSwitch { Text = L.T("settings.switch.all"), Checked = Settings.SwitchBannerAll, Location = new Point(16, y + 36), Width = W - 32 };
+            p.Controls.AddRange(new Control[] { showName, showAll });
+            Action bannerEnable = () => { showName.Enabled = showAll.Enabled = banner.Checked; };
+            bannerEnable();
+            banner.CheckedChanged += (s, e) => { Settings.SwitchBanner = banner.Checked; bannerEnable(); if (banner.Checked) app.PreviewBanner(); };
+            showName.CheckedChanged += (s, e) => { Settings.SwitchBannerName = showName.Checked; app.PreviewBanner(); };
+            showAll.CheckedChanged += (s, e) => { Settings.SwitchBannerAll = showAll.Checked; app.PreviewBanner(); };
+            y = AddHint(p, L.T("settings.switch.hint"), y + 72);
             p.Height = y + 12;
         }
 
@@ -5812,7 +5861,7 @@ namespace W2DTrayController
             int current;
             try { using (var s = VDSession.Open()) list = s.GetDesktops(out current); }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); return; }
-            panel = new DesktopPanel(list, current, SwitchFromPanel, RemoveFromPanel, () => ShowSettings(0));
+            panel = new DesktopPanel(list, current, SwitchFromPanel, RemoveFromPanel, AddFromPanel, () => ShowSettings(0));
             panel.FormClosed += (s2, e2) => { panelClosed = DateTime.Now; var p = panel; panel = null; if (p != null) p.Dispose(); };
             panel.ShowNear(Cursor.Position);
         }
@@ -5831,7 +5880,24 @@ namespace W2DTrayController
             catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
         }
 
-        // Panel: ✕ an einer Kachel – Desktop schließen, Panel mit der neuen Liste offen lassen
+        // Panel: „+“ – neuen Desktop anlegen, auf dem aktuellen bleiben, Panel mit der neuen Liste offen lassen
+        void AddFromPanel()
+        {
+            try
+            {
+                List<DesktopInfo> list;
+                int current;
+                using (var s = VDSession.Open())
+                {
+                    s.CreateDesktop();
+                    list = s.GetDesktops(out current);
+                }
+                if (panel != null && !panel.IsDisposed) panel.Reload(list, current);
+            }
+            catch (Exception ex) { Warn(L.T("vd.create"), ex.Message); }
+        }
+
+        // Panel: Rechtsklick auf eine Kachel – Desktop schließen, Panel mit der neuen Liste offen lassen
         void RemoveFromPanel(int index)
         {
             try
@@ -5916,7 +5982,7 @@ namespace W2DTrayController
                     names = list.ToArray();
                     break;
                 default: names = new[] { "Messages", "MessagePosition", "MessageSize", "MessageSize2", "MessageDuration",
-                                         "SwitchBanner", "SwitchBannerPosition", "SwitchBannerSize", "SwitchBannerDuration" }; break;
+                                         "SwitchBanner", "SwitchBannerPosition", "SwitchBannerSize", "SwitchBannerDuration", "SwitchBannerName", "SwitchBannerAll" }; break;
             }
             foreach (var n in names) Settings.Put(n, null);
             Palette.Refresh();

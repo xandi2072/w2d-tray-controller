@@ -221,3 +221,5 @@ settings.messages.size.xs = Very small
 settings.tray.number.offInv = No number (app icon inverted)
 menu.info.switch = switch
 menu.info.stay = stay here
+settings.switch.name = Show the desktop name
+settings.switch.all = Show all desktops as a bar (current one highlighted)

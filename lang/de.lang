@@ -221,3 +221,5 @@ settings.messages.size.xs = Sehr klein
 settings.tray.number.offInv = Ohne Nummer (App-Symbol invers)
 menu.info.switch = wechseln
 menu.info.stay = hier bleiben
+settings.switch.name = Namen des Desktops anzeigen
+settings.switch.all = Alle Desktops als Leiste zeigen (aktueller hervorgehoben)
