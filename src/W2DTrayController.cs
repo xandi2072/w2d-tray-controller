@@ -3816,9 +3816,10 @@ namespace W2DTrayController
             bool custom = name != plain;
             Bitmap bmp;
             int w, h;
+            // Schrift kleiner im Verhältnis zur Desktop-Fläche (Andi 27.12.)
             using (var fNum = new Font("Segoe UI Semibold", 20f * scale))
-            using (var fName = new Font("Segoe UI Semibold", 14f * scale))
-            using (var fSub = new Font("Segoe UI", 11.5f * scale))
+            using (var fName = new Font("Segoe UI Semibold", 11.5f * scale))
+            using (var fSub = new Font("Segoe UI", 9.5f * scale))
             {
                 float nameW = 0, nameH, subH = 0;
                 bool anyCustom = custom;
@@ -3837,9 +3838,13 @@ namespace W2DTrayController
                     if (anyCustom) subH = g.MeasureString("Ag", fSub).Height;
                 }
                 // Desktop-Fläche im Seitenverhältnis der Kacheln der Desktop-Auswahl (88 × 56)
-                int tileW = Z(66), tileH = Z(42), pad = Z(16), gap = Z(8);
-                int cardW = Math.Max(Z(120), Math.Max(tileW, (int)Math.Ceiling(nameW)) + 2 * pad);
-                int cardH = pad + tileH + gap + (int)Math.Ceiling(nameH) + (anyCustom ? (int)Math.Ceiling(subH) - Z(4) : 0) + pad - Z(2);
+                int tileW = Z(66), tileH = Z(42), pad = Z(16), gap = Z(6);
+                // Punkte für alle Desktops (aktueller als längliche Marke in App-Farbe) – wieder drin (Andi 27.12.)
+                int dot = Z(6), dotGap = Z(6), pill = Z(16);
+                int dotsW = n > 1 ? (n - 1) * (dot + dotGap) + pill : 0;
+                int cardW = Math.Max(Z(120), Math.Max(Math.Max(tileW, dotsW), (int)Math.Ceiling(nameW)) + 2 * pad);
+                int cardH = pad + tileH + gap + (int)Math.Ceiling(nameH) + (anyCustom ? (int)Math.Ceiling(subH) - Z(3) : 0)
+                            + (n > 1 ? Z(8) + dot : 0) + pad;
                 int sh = ShadowSize;
                 w = cardW + 2 * sh; h = cardH + 2 * sh;
                 bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
@@ -3865,10 +3870,25 @@ namespace W2DTrayController
                     y += tileH + gap;
                     using (var b = new SolidBrush(CardFore))
                         g.DrawString(name, fName, b, new RectangleF(sh + pad, y, cardW - 2 * pad, nameH), center);
-                    y += nameH - Z(4);
+                    y += nameH - Z(3);
                     if (custom)
                         using (var b = new SolidBrush(CardDim))
                             g.DrawString(plain, fSub, b, new RectangleF(sh + pad, y, cardW - 2 * pad, subH), center);
+                    if (n > 1)
+                    {
+                        // gleiche Rechnung wie bei cardH: Punkte 8 px unter Name bzw. zweiter Zeile
+                        y = sh + pad + tileH + gap + (float)Math.Ceiling(nameH) + (anyCustom ? (float)Math.Ceiling(subH) - Z(3) : 0) + Z(8);
+                        float x = cx - dotsW / 2f;
+                        for (int i = 0; i < n; i++)
+                        {
+                            bool cur = i == index;
+                            float dw = cur ? pill : dot;
+                            using (var b = new SolidBrush(cur ? color : Color.FromArgb(Palette.Dark ? 90 : 70, CardFore)))
+                            using (var p = Palette.Round(new RectangleF(x, y, dw, dot), dot / 2f))
+                                g.FillPath(b, p);
+                            x += dw + dotGap;
+                        }
+                    }
                 }
             }
             Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
