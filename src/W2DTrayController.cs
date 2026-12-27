@@ -3398,6 +3398,45 @@ namespace W2DTrayController
 
         // number > 0: Nummer des aktuellen Desktops im Rahmen; left/right: gibt es links/rechts noch einen Desktop?
         // Dann ragt dort der Rand eines weiteren Rahmens ins Bild – „[ 1 ] [“, „] [ 2 ] [“, „] [ 3 ]“ (Andi, 26.12.2026)
+        // Eigene Kantenglättung: 8-fach groß zeichnen, dann je 8 × 8 Pixel exakt mitteln. Die Glättung von GDI+ tastet
+        // Rundungen nur grob ab – bei 16 px wirkten die Ecken des Symbols oben runder als unten (Andi 27.12.).
+        // draw zeichnet in Ziel-Koordinaten (0 … size); Rückgabe null, wenn draw nichts zeichnen konnte.
+        static Bitmap Supersampled(int size, Color fg, Func<Graphics, bool> draw)
+        {
+            const int F = 8;
+            using (var big = new Bitmap(size * F, size * F, PixelFormat.Format32bppArgb))
+            {
+                using (var g = Graphics.FromImage(big))
+                {
+                    g.Clear(Color.Transparent);
+                    g.ScaleTransform(F, F);
+                    if (!draw(g)) return null;
+                }
+                var src = big.LockBits(new Rectangle(0, 0, big.Width, big.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                var a = new byte[src.Stride * big.Height];
+                Marshal.Copy(src.Scan0, a, 0, a.Length);
+                big.UnlockBits(src);
+                var outBmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+                var dst = outBmp.LockBits(new Rectangle(0, 0, size, size), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                var o = new byte[dst.Stride * size];
+                for (int y = 0; y < size; y++)
+                    for (int x = 0; x < size; x++)
+                    {
+                        int sum = 0;
+                        for (int sy = 0; sy < F; sy++)
+                        {
+                            int row = (y * F + sy) * src.Stride + x * F * 4 + 3;
+                            for (int sx = 0; sx < F; sx++) sum += a[row + sx * 4];
+                        }
+                        int i = y * dst.Stride + x * 4;
+                        o[i] = fg.B; o[i + 1] = fg.G; o[i + 2] = fg.R; o[i + 3] = (byte)((sum + F * F / 2) / (F * F));
+                    }
+                Marshal.Copy(o, 0, dst.Scan0, o.Length);
+                outBmp.UnlockBits(dst);
+                return outBmp;
+            }
+        }
+
         public static Bitmap TrayBitmap(bool dark, int size, int number, bool left, bool right)
         {
             Color fg = dark ? Color.White : Color.FromArgb(27, 27, 27);
@@ -3428,7 +3467,9 @@ namespace W2DTrayController
                 // Hauptsymbol (Fluent) nach seinen Umrissen auf die volle Symbolfläche, auf ganze Pixel.
                 // Ersatz: Windows-Symbol „Aktive Anwendungen“
                 string glyphName = Settings.TrayNumberStyle == Settings.NumberOffInv ? FluentIcons.DesktopGlyphInv : FluentIcons.DesktopGlyph;
-                if (!FluentIcons.DrawFit(g, glyphName, new RectangleF(0, 0, size, size), fg, true))
+                Bitmap smooth = Supersampled(size, fg, gg => FluentIcons.DrawFit(gg, glyphName, new RectangleF(0, 0, size, size), fg, true));
+                if (smooth != null) using (smooth) g.DrawImageUnscaled(smooth, 0, 0);
+                else
                 {
                     Bitmap seg = IconFont.Length > 0 ? GlyphBitmap("\uE7C4", IconFont, size, 0, size, fg) : null;
                     if (seg != null) using (seg) g.DrawImageUnscaled(seg, 0, 0);
