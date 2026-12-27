@@ -378,21 +378,22 @@ namespace W2DTrayController
             get { string v = Get("MessagePosition", "mc"); return Array.IndexOf(MessagePositions, v) >= 0 ? v : "mc"; }
             set { Put("MessagePosition", value); }
         }
-        // Größen beider Meldungen (Andi 26.12.): XS kleiner Einzeiler, S Einzeiler, M/L – Statusmeldung größerer Einzeiler,
-        // Meldung beim Desktop-Wechsel großer Zweizeiler. Statusmeldung bis 0.5 unter "MessageSize" mit s/m/l
-        // (= heute XS/S/L) – wird beim Lesen umgerechnet, neu unter "MessageSize2" gespeichert.
+        // Größen beider Meldungen XS/S/M/L (Faktoren siehe ScaleOf). Statusmeldung bis 0.4 unter "MessageSize" (s/m/l),
+        // seit 0.5 unter "MessageSize2".
         public static readonly string[] MessageSizes = { "xs", "s", "m", "l" };
         public static string MessageSize
         {
             get
             {
                 string v = Get("MessageSize2", null);
-                if (v == null) { string old = Get("MessageSize", "s"); v = old == "m" ? "s" : old == "l" ? "l" : "xs"; }
-                return Array.IndexOf(MessageSizes, v) >= 0 ? v : "xs";
+                if (v == null) v = Get("MessageSize", "s");   // bis 0.4: s/m/l – heute dieselben Größen (wie AV)
+                return Array.IndexOf(MessageSizes, v) >= 0 ? v : "s";
             }
             set { Put("MessageSize2", value); }
         }
-        public static float MessageScale { get { string v = MessageSize; return v == "l" ? 1.6f : v == "m" ? 1.45f : v == "s" ? 1.3f : 1f; } }
+        // S/M/L wie AV Tray Controller (1 / 1,3 / 1,6), XS kleiner (Andi 27.12.); gilt für beide Meldungen
+        public static float ScaleOf(string size) { return size == "l" ? 1.6f : size == "m" ? 1.3f : size == "xs" ? 0.8f : 1f; }
+        public static float MessageScale { get { return ScaleOf(MessageSize); } }
         public static int MessageDuration
         {
             get { return Math.Max(500, Math.Min(10000, GetInt("MessageDuration", 2000))); }
@@ -2710,6 +2711,8 @@ namespace W2DTrayController
             "slide_multiple_arrow_right:20=EB1E,24=EB1F",
             // Kandidat aus Andis Zeichentabelle (Segoe „Pfeil in Fenster“): Fluent-UI-Gegenstück, auch in 16 px
             "panel_right_contract:16=E8C1,20=E8C2,24=E8C3,28=F0A32",
+            // gespiegelt: Statusmeldung „nach links verschoben“ (Andi 27.12.)
+            "panel_left_contract:16=E8B4,20=E8B5,24=E8B6,28=E8B7",
             // Rahmen für die Desktop-Nummer im Tray (mittig ganz, Nachbarn angeschnitten)
             "square:12=EB73,16=EB74,20=EB75,24=EB76,28=EB77,32=EB78,48=EB79",
             "important_filled:12=F4A4,16=F4A5,20=F4A6,24=F4A7,28=F0AF9,32=F0457",
@@ -3105,21 +3108,24 @@ namespace W2DTrayController
         }
     }
 
-    enum Glyph { Desktops, Warning, Check }
+    // MoveRight/MoveLeft: Statusmeldung nach dem Verschieben – [→|] nach rechts, [|←] nach links (Andi 27.12.)
+    enum Glyph { Desktops, Warning, Check, MoveRight, MoveLeft }
 
     static class Glyphs
     {
         public static void Draw(Graphics g, Glyph kind, RectangleF r, Color c)
         {
-            string fluent = kind == Glyph.Desktops ? FluentIcons.DesktopGlyph : kind == Glyph.Warning ? "important_filled" : "checkmark";
+            string fluent = kind == Glyph.Desktops || kind == Glyph.MoveRight ? FluentIcons.DesktopGlyph
+                          : kind == Glyph.MoveLeft ? "panel_left_contract" : kind == Glyph.Warning ? "important_filled" : "checkmark";
+            bool fit = kind == Glyph.Desktops || kind == Glyph.MoveRight || kind == Glyph.MoveLeft;
             // App-Symbol nach seinen Umrissen einpassen (wie im Über-Fenster) – nach Schrift-Raster wirkte es im Farbfeld zu klein
-            if (kind == Glyph.Desktops ? FluentIcons.DrawFit(g, fluent, r, c, r.Width < 20) : FluentIcons.Draw(g, fluent, r, c)) return;
+            if (fit ? FluentIcons.DrawFit(g, fluent, r, c, r.Width < 20) : FluentIcons.Draw(g, fluent, r, c)) return;
             // Ersatz, falls die Schrift nicht lädt
             float k = r.Width / 20f, x = r.X, y = r.Y;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             using (var pen = new Pen(c, 1.7f * k) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
             {
-                if (kind == Glyph.Desktops)
+                if (fit)
                 {
                     using (var p = Palette.Round(new RectangleF(x + 2 * k, y + 2 * k, 13 * k, 10 * k), 2 * k)) g.DrawPath(pen, p);
                     using (var p = Palette.Round(new RectangleF(x + 5 * k, y + 8 * k, 13 * k, 10 * k), 2 * k)) g.DrawPath(pen, p);
@@ -3786,48 +3792,21 @@ namespace W2DTrayController
         }
     }
 
-    // Große Anzeige beim Desktop-Wechsel: Nummer im Farbfeld, Name, Punkte für alle Desktops (aktueller hervorgehoben).
+    // Meldung beim Desktop-Wechsel (Andi 27.12.): in allen vier Größen oben das Symbol, darunter die Beschriftung.
+    // Symbol = Desktop-Fläche wie in der Desktop-Auswahl (aktueller Desktop): App-Farbe, Zahl, kleiner Strich unten.
+    // Darunter der Name; hat der Desktop einen eigenen Namen, gedämpft „Desktop 2“ darunter. Maße mit denselben
+    // Faktoren wie die Statusmeldung (XS 0,8 / S 1 / M 1,3 / L 1,6). Größe für alle Desktops gleich (längster Name,
+    // zweite Zeile, sobald irgendein Desktop einen eigenen Namen hat) – sonst hüpft die Karte beim schnellen Wechseln.
     // Position, Größe und Dauer wie bei der Statusmeldung einstellbar.
     sealed class SwitchBanner : LayeredCard
     {
         public SwitchBanner() { FadeIn = 120; FadeOut = 280; }
 
-        // XS/S: Einzeiler wie die Statusmeldung (gleiche Maße), Nummer im Farbfeld, Name; eigener Name → „Desktop 2“ darunter.
-        // Breite und Höhe für alle Desktops gleich, damit die Karte beim schnellen Wechseln nicht hüpft
-        void ShowLine(int index, List<DesktopInfo> list, float scale)
-        {
-            var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
-            int n = list == null ? 0 : list.Count;
-            string plain = L.T("desktop.name", index + 1);
-            string name = index >= 0 && index < n ? list[index].Name : plain;
-            bool anyCustom = false;
-            float minW = 0;
-            using (var font = new Font("Segoe UI Semibold", 14f * scale))
-            using (var tmp = new Bitmap(1, 1))
-            using (var g = Graphics.FromImage(tmp))
-            {
-                g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                for (int i = 0; i < n; i++)
-                {
-                    if (list[i].Name != L.T("desktop.name", i + 1)) anyCustom = true;
-                    minW = Math.Max(minW, g.MeasureString(list[i].Name, font, Math.Min((int)(440 * Dpi.F * scale), wa.Width / 2)).Width);
-                }
-            }
-            string sub = name != plain ? plain : null;
-            int w, h;
-            Bitmap bmp = RenderLine(name, sub, Palette.AppColor, Glyph.Desktops, (index + 1).ToString(), scale, minW, wa, out w, out h, anyCustom);
-            Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
-            Present(bmp, pos.X, pos.Y);
-        }
-
         public void ShowDesktop(int index, List<DesktopInfo> list)
         {
             Hold = Math.Max(200, Settings.SwitchBannerDuration - FadeIn - FadeOut + 200);
-            string sz = Settings.SwitchBannerSize;
-            if (sz == "xs" || sz == "s") { ShowLine(index, list, sz == "s" ? 1.3f : 1f); return; }
-            float scale = sz == "l" ? 1.3f : 1f;
-            float u = Dpi.F * scale;
-            Func<float, int> Z = v => (int)Math.Round(v * u);
+            float scale = Settings.ScaleOf(Settings.SwitchBannerSize);
+            Func<float, int> Z = v => (int)Math.Round(v * Dpi.F * scale);
             var wa = Screen.FromPoint(Cursor.Position).WorkingArea;
             Color color = Palette.AppColor, on = Palette.GlyphOn(color);
             int n = list == null ? 0 : list.Count;
@@ -3836,73 +3815,59 @@ namespace W2DTrayController
             bool custom = name != plain;
             Bitmap bmp;
             int w, h;
-            using (var fNum = new Font("Segoe UI Semibold", 40f * scale))
-            using (var fName = new Font("Segoe UI Semibold", 16f * scale))
-            using (var fSub = new Font("Segoe UI", 11f * scale))
+            using (var fNum = new Font("Segoe UI Semibold", 20f * scale))
+            using (var fName = new Font("Segoe UI Semibold", 14f * scale))
+            using (var fSub = new Font("Segoe UI", 11.5f * scale))
             {
-                // Größe für alle Desktops gleich (längster Name, zweite Zeile, sobald irgendein Desktop einen eigenen
-                // Namen hat) – sonst „hüpft“ die zentrierte Karte beim schnellen Wechseln, weil sie jedes Mal anders groß ist
-                SizeF nameSize, subSize = SizeF.Empty;
+                float nameW = 0, nameH, subH = 0;
                 bool anyCustom = custom;
                 using (var tmp = new Bitmap(1, 1))
                 using (var g = Graphics.FromImage(tmp))
                 {
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-                    nameSize = g.MeasureString(name, fName, Z(420));
+                    int maxW = Math.Min(Z(440), wa.Width / 2);
+                    nameH = g.MeasureString("Ag", fName).Height;
                     for (int i = 0; i < n; i++)
                     {
-                        string ni = list[i].Name, pi = L.T("desktop.name", i + 1);
-                        var sz2 = g.MeasureString(ni, fName, Z(420));
-                        nameSize = new SizeF(Math.Max(nameSize.Width, sz2.Width), Math.Max(nameSize.Height, sz2.Height));
-                        if (ni != pi) anyCustom = true;
+                        nameW = Math.Max(nameW, g.MeasureString(list[i].Name, fName, maxW).Width);
+                        if (list[i].Name != L.T("desktop.name", i + 1)) anyCustom = true;
                     }
-                    if (anyCustom) subSize = g.MeasureString(L.T("desktop.name", Math.Max(n, index + 1)), fSub);
+                    nameW = Math.Max(nameW, g.MeasureString(name, fName, maxW).Width);
+                    if (anyCustom) subH = g.MeasureString("Ag", fSub).Height;
                 }
-                int tile = Z(96), pad = Z(28), dot = Z(8), dotGap = Z(8), pill = Z(22);
-                int dotsW = n > 1 ? (n - 1) * (dot + dotGap) + pill : 0;
-                int cardW = Math.Max(Z(240), Math.Max((int)Math.Ceiling(nameSize.Width), Math.Max((int)Math.Ceiling(subSize.Width), dotsW)) + 2 * pad);
-                int cardH = pad + tile + Z(14) + (int)Math.Ceiling(nameSize.Height) + (anyCustom ? (int)Math.Ceiling(subSize.Height) - Z(2) : 0)
-                            + (n > 1 ? Z(16) + dot : 0) + pad;
+                // Desktop-Fläche im Seitenverhältnis der Kacheln der Desktop-Auswahl (88 × 56)
+                int tileW = Z(66), tileH = Z(42), pad = Z(16), gap = Z(8);
+                int cardW = Math.Max(Z(120), Math.Max(tileW, (int)Math.Ceiling(nameW)) + 2 * pad);
+                int cardH = pad + tileH + gap + (int)Math.Ceiling(nameH) + (anyCustom ? (int)Math.Ceiling(subH) - Z(4) : 0) + pad - Z(2);
                 int sh = ShadowSize;
                 w = cardW + 2 * sh; h = cardH + 2 * sh;
                 bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(bmp))
-                using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                using (var center = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
                     g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
                     g.Clear(Color.Transparent);
-                    DrawCard(g, new RectangleF(sh, sh, cardW, cardH), Z(18));
+                    DrawCard(g, new RectangleF(sh, sh, cardW, cardH), Z(14));
                     float cx = sh + cardW / 2f, y = sh + pad;
-                    var sq = new RectangleF(cx - tile / 2f, y, tile, tile);
+                    // Desktop-Fläche: App-Farbe, Zahl etwas über der Mitte, Strich unten (wie aktueller Desktop in der Auswahl)
+                    var tile = new RectangleF((float)Math.Round(cx - tileW / 2f), y, tileW, tileH);
                     using (var b = new SolidBrush(color))
-                    using (var p = Palette.Round(sq, Z(16)))
+                    using (var p = Palette.Round(tile, Z(7)))
                         g.FillPath(b, p);
-                    using (var b = new SolidBrush(on)) g.DrawString((index + 1).ToString(), fNum, b, new RectangleF(sq.X, sq.Y + Z(2), sq.Width, sq.Height), center);
-                    y += tile + Z(14);
+                    using (var b = new SolidBrush(on))
+                        g.DrawString((index + 1).ToString(), fNum, b, new RectangleF(tile.X, tile.Y - Z(2), tile.Width, tile.Height), center);
+                    float bw = Z(16), bh = Math.Max(2.5f, 3f * Dpi.F * scale);
+                    using (var b = new SolidBrush(on))
+                    using (var p = Palette.Round(new RectangleF(cx - bw / 2f, tile.Bottom - bh - Z(6), bw, bh), bh / 2))
+                        g.FillPath(b, p);
+                    y += tileH + gap;
                     using (var b = new SolidBrush(CardFore))
-                        g.DrawString(name, fName, b, new RectangleF(sh + pad, y, cardW - 2 * pad, nameSize.Height), center);
-                    y += nameSize.Height;
-                    if (anyCustom)
-                    {
-                        if (custom)
-                            using (var b = new SolidBrush(CardDim)) g.DrawString(plain, fSub, b, new RectangleF(sh + pad, y - Z(2), cardW - 2 * pad, subSize.Height), center);
-                        y += subSize.Height - Z(2);
-                    }
-                    if (n > 1)
-                    {
-                        y += Z(16);
-                        float x = cx - dotsW / 2f;
-                        for (int i = 0; i < n; i++)
-                        {
-                            bool cur = i == index;
-                            float dw = cur ? pill : dot;
-                            using (var b = new SolidBrush(cur ? color : Color.FromArgb(Palette.Dark ? 90 : 70, CardFore)))
-                            using (var p = Palette.Round(new RectangleF(x, y, dw, dot), dot / 2f))
-                                g.FillPath(b, p);
-                            x += dw + dotGap;
-                        }
-                    }
+                        g.DrawString(name, fName, b, new RectangleF(sh + pad, y, cardW - 2 * pad, nameH), center);
+                    y += nameH - Z(4);
+                    if (custom)
+                        using (var b = new SolidBrush(CardDim))
+                            g.DrawString(plain, fSub, b, new RectangleF(sh + pad, y, cardW - 2 * pad, subH), center);
                 }
             }
             Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
@@ -6022,12 +5987,13 @@ namespace W2DTrayController
         // Hinweise immer zeigen, Erfolgsmeldungen nur, wenn eingeschaltet
         void Warn(string text, string sub) { card.ShowMessage(text, sub, Palette.Orange, Glyph.Warning); }
 
-        void Moved(int index, List<DesktopInfo> list)
+        // from: Desktop, auf dem das Fenster vorher war (bestimmt das Symbol: nach rechts / nach links)
+        void Moved(int index, List<DesktopInfo> list, int from)
         {
             if (!Settings.Messages) return;
             string plain = L.T("desktop.name", index + 1);
             string name = list != null && index >= 0 && index < list.Count ? list[index].Name : plain;
-            card.ShowMessage(L.T("msg.moved", index + 1), name == plain ? null : name, Palette.AppColor, Glyph.Desktops);
+            card.ShowMessage(L.T("msg.moved", index + 1), name == plain ? null : name, Palette.AppColor, index < from ? Glyph.MoveLeft : Glyph.MoveRight);
         }
 
         void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
@@ -6377,7 +6343,7 @@ namespace W2DTrayController
                 }
                 RevealGhostTarget();
                 if (follow) Native.SetForegroundWindow(hwnd);
-                else Moved(index, list);
+                else Moved(index, list, current);   // ohne Mitwechseln ist „current“ noch der Ausgangs-Desktop
             }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
             finally { RevealGhostTarget(); }
@@ -6419,11 +6385,10 @@ namespace W2DTrayController
             bool follow = Settings.KeysExpert ? !stayCode : Settings.FollowKeys;
             try
             {
-                int target;
+                int target, current;
                 List<DesktopInfo> list;
                 using (var s = VDSession.Open())
                 {
-                    int current;
                     list = s.GetDesktops(out current);
                     if (baseCode == Hotkeys.CodeLeft) target = current - 1;
                     else if (baseCode == Hotkeys.CodeRight) target = current + 1;
@@ -6436,7 +6401,7 @@ namespace W2DTrayController
                     s.MoveWindow(hwnd, target, follow);
                 }
                 if (follow) Native.SetForegroundWindow(hwnd);
-                else Moved(target, list);
+                else Moved(target, list, current);
             }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
         }

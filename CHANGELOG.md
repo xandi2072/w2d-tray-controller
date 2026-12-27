@@ -1,6 +1,10 @@
 # Changelog
 
 ## 0.5.0 – 26.12.2026
+- Reiter „Meldungen“ heißt jetzt „Benachrichtigungen“ („Notifications“)
+- Statusmeldung: S/M/L wie AV Tray Controller, XS kleiner; Symbol zeigt die Richtung ([→|] nach rechts, [|←] nach links verschoben)
+- Meldung beim Desktop-Wechsel in allen Größen: oben Desktop-Fläche (App-Farbe, Zahl, Strich), darunter Name
+- Desktop-Panel: Zahnrad rechts unten öffnet die Einstellungen
 - Meldungen in vier Größen: XS / S (Einzeiler, bei beiden Meldungen gleich), M / L (Statusmeldung größerer Einzeiler, Meldung beim Desktop-Wechsel großer Zweizeiler); bisherige Einstellungen werden übernommen
 - Hauptsymbol: Pfeil 1 Rasterpixel nach links
 - Linksklick aufs Tray-Symbol öffnet ein Desktop-Panel: Klick auf eine Kachel wechselt den Desktop, „+“ legt einen neuen an, Rechtsklick auf eine Kachel schließt den Desktop (Fenster wandern zum Nachbarn); Rechtsklick öffnet das Menü
