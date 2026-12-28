@@ -84,3 +84,7 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   Standbilder w2d-01/03/04 (zugeschnitten 16:10), w2d-08 … 11, Statusmeldung w2d-06 am Ende (`_werkzeuge/w2d-bilder.php`; w2d-02/05/07 liegen noch im
   Ordner, werden nicht verwendet). Offen: Startseiten-Kachel (`_entwuerfe/w2d-startseite.html`, Hochformat-Bild fehlt), evtl.
   Standbilder 16:10 zuschneiden, Freisteller-Serie von Andi. Upload nur nach Andis Okay (geänderte AV-/Courtfinder-Seiten mit)
+- **Screenshots/Freisteller** (28.12.2026): `_screenshots/Freisteller` (nicht im Repo) – 19 Motive je dunkel (ohne Zusatz) und hell
+  (`-light`), freigestellt aus Weiß-/Schwarz-Paaren bei 225 % (hell: `Set Weiss NEU` + `Set Schwarz NEU2`, dunkel: `Set Weiss Dark Mode` +
+  erste Hälfte von `Set Schwarz Dark Mode`). Alpha = 255 − (Weiß − Schwarz), Kartenflächen innen voll deckend, Menü-Versatz
+  ausgeglichen. Auswahl davon auf 200 % verkleinert in `docs/screenshots` fürs README. xandi.org macht Andi in einer eigenen Session
