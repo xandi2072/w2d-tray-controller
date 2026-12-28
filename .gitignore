@@ -8,3 +8,6 @@ Thumbs.db
 _design/
 tools/_fluent/
 _screenshots/
+
+# Interne Roadmap fürs Cockpit (ugdev), nicht öffentlich
+docs/roadmap.md
