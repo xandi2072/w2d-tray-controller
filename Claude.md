@@ -81,6 +81,6 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
 - **xandi.org-Projektseite** (28.12.2026, lokal fertig, NICHT hochgeladen): `xampp/xandi/w2d-tray-controller(-de).html`, erzeugt von
   `_werkzeuge/projektseiten.php` (Eintrag `w2d-tray-controller`, Bilderstrecke kann jetzt Videos `video:<name>`). Strecke: Video
   `w2d-video-demo` (Ziehen + Panel/Menü, aus Andis Aufnahme 0:16–0:27 + 0:01–0:14, zugeschnitten 2000×1250 → 1600×1000),
-  Standbilder w2d-06 … w2d-11 (`_werkzeuge/w2d-bilder.php`; w2d-01 … 05 liegen noch im
+  Standbilder w2d-06, w2d-08 … w2d-11 (`_werkzeuge/w2d-bilder.php`; w2d-01 … 05 und 07 liegen noch im
   Ordner, werden nicht verwendet). Offen: Startseiten-Kachel (`_entwuerfe/w2d-startseite.html`, Hochformat-Bild fehlt), evtl.
   Standbilder 16:10 zuschneiden, Freisteller-Serie von Andi. Upload nur nach Andis Okay (geänderte AV-/Courtfinder-Seiten mit)
