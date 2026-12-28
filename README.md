@@ -22,6 +22,38 @@
 
 Hinweis FancyZones: Strg + Umschalt beim Ziehen beißt sich mit FancyZones (Umschalt blendet dort die Zonen ein) – die Einstellungen warnen bei bekannten Konflikten.
 
+## Screenshots
+
+Hell oder dunkel – je nach Darstellung von GitHub.
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/picker-calculator.png"><img src="docs/screenshots/picker-calculator-light.png" width="720" alt="Desktop-Auswahl beim Ziehen eines Fensters"></picture>
+</p>
+<p align="center"><em>Desktop-Auswahl beim Ziehen – über einem Desktop loslassen, das Fenster wandert dorthin</em></p>
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/menu-advanced.png"><img src="docs/screenshots/menu-advanced-light.png" width="346" alt="Schnellmenü (Rechtsklick)"></picture>
+  &nbsp;
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/panel.png"><img src="docs/screenshots/panel-light.png" width="443" alt="Desktop-Panel (Linksklick)"></picture>
+</p>
+<p align="center"><em>Schnellmenü (Rechtsklick aufs Tray-Symbol) und Desktop-Panel (Linksklick)</em></p>
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/message-status-2.png"><img src="docs/screenshots/message-status-2-light.png" width="373" alt="Statusmeldung nach dem Verschieben"></picture>
+  &nbsp;
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/switch-bar-2.png"><img src="docs/screenshots/switch-bar-2-light.png" width="402" alt="Meldung beim Desktop-Wechsel als Leiste"></picture>
+</p>
+<p align="center"><em>Statusmeldung nach dem Verschieben und Meldung beim Desktop-Wechsel (hier als Leiste mit allen Desktops)</em></p>
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-general.png"><img src="docs/screenshots/settings-general-light.png" width="345" alt="Einstellungen: General"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-dragging-advanced.png"><img src="docs/screenshots/settings-dragging-advanced-light.png" width="345" alt="Einstellungen: Dragging"></picture>
+  <br>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-shortcuts-advanced.png"><img src="docs/screenshots/settings-shortcuts-advanced-light.png" width="345" alt="Einstellungen: Shortcuts"></picture>
+  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/settings-notifications.png"><img src="docs/screenshots/settings-notifications-light.png" width="345" alt="Einstellungen: Notifications"></picture>
+</p>
+<p align="center"><em>Einstellungen: General, Dragging, Shortcuts, Notifications</em></p>
+
 ## Installation
 
 Unter [Releases](https://github.com/xandi2072/w2d-tray-controller/releases) den Installer `W2DTrayController-Setup-x.y.z.exe` laden (Installation pro Benutzer, ohne Admin-Rechte) – oder nur `W2DTrayController.exe` irgendwo ablegen und starten. Die Dateien sind nicht signiert, Windows SmartScreen kann deshalb beim ersten Start warnen.
