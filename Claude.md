@@ -78,3 +78,9 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   Push über Deploy-Key `~/.ssh/github_w2d_tray` (SSH-Alias `github-w2dtray`, Remote `origin`) – wie AV: Push auf `main` = Build,
   Tag `v*` = Release (EXE + Installer). Release v1.0.0 veröffentlicht am 27.12.2026. Nächstes Tag nur nach Andis Okay. Programmsymbol `assets/app.ico` erzeugt das Programm selbst (`--write-icon`)
 - **Offen (Andi 27.12.2026):** kleine Kurzanleitung/Hilfe – in einer eigenen Session gemeinsam für AV Tray Controller und W2D Tray Controller (gleicher Aufbau). Vorschlag aus der W2D-Session: eigenes Fenster im Stil des Info-Fensters, kurze Abschnitte mit den aktuell eingestellten Tasten, Button „Hilfe“ in den Einstellungen neben „Über …“, einmal nach dem ersten Start
+- **xandi.org-Projektseite** (28.12.2026, lokal fertig, NICHT hochgeladen): `xampp/xandi/w2d-tray-controller(-de).html`, erzeugt von
+  `_werkzeuge/projektseiten.php` (Eintrag `w2d-tray-controller`, Bilderstrecke kann jetzt Videos `video:<name>`). Strecke: Video
+  `w2d-video-demo` (Ziehen + Panel/Menü, aus Andis Aufnahme 0:16–0:27 + 0:01–0:14, zugeschnitten 2000×1250 → 1600×1000),
+  Video `w2d-video-bleiben` (0:55–1:04), Standbilder w2d-07 … w2d-11 (`_werkzeuge/w2d-bilder.php`; w2d-01 … 06 liegen noch im
+  Ordner, werden nicht verwendet). Offen: Startseiten-Kachel (`_entwuerfe/w2d-startseite.html`, Hochformat-Bild fehlt), evtl.
+  Standbilder 16:10 zuschneiden, Freisteller-Serie von Andi. Upload nur nach Andis Okay (geänderte AV-/Courtfinder-Seiten mit)
