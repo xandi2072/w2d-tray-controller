@@ -76,7 +76,7 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   Tray-Hauptsymbol deshalb 8-fach zeichnen und selbst mitteln (IconArt.Supersampled). Andi: „jetzt ist es gut“
 - **1.0.0** (27.12.2026): erstes öffentliches Release (Andi: „die App ist fertig“). GitHub: `xandi2072/w2d-tray-controller`,
   Push über Deploy-Key `~/.ssh/github_w2d_tray` (SSH-Alias `github-w2dtray`, Remote `origin`) – wie AV: Push auf `main` = Build,
-  Tag `v*` = Release (EXE + Installer). Release v1.0.0 veröffentlicht am 27.12.2026. Nächstes Tag nur nach Andis Okay. Programmsymbol `assets/app.ico` erzeugt das Programm selbst (`--write-icon`)
+  Tag `v*` = Release (EXE + Installer). Release v1.0.0 am 27.12.2026, v1.0.1 (Installer-Option Autostart) am 28.12.2026. Nächstes Tag nur nach Andis Okay. Programmsymbol `assets/app.ico` erzeugt das Programm selbst (`--write-icon`)
 - **Offen (Andi 27.12.2026):** kleine Kurzanleitung/Hilfe – in einer eigenen Session gemeinsam für AV Tray Controller und W2D Tray Controller (gleicher Aufbau). Vorschlag aus der W2D-Session: eigenes Fenster im Stil des Info-Fensters, kurze Abschnitte mit den aktuell eingestellten Tasten, Button „Hilfe“ in den Einstellungen neben „Über …“, einmal nach dem ersten Start
 - **xandi.org-Projektseite** (28.12.2026, lokal fertig, NICHT hochgeladen): `xampp/xandi/w2d-tray-controller(-de).html`, erzeugt von
   `_werkzeuge/projektseiten.php` (Eintrag `w2d-tray-controller`, Bilderstrecke kann jetzt Videos `video:<name>`). Strecke: Video
