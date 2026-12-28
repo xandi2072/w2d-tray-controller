@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.0.1 – 28.12.2026
+- Installer mit Option „Mit Windows starten“ (wie beim AV Tray Controller). Ohne Installer schaltet das Programm den Autostart beim ersten Start weiterhin selbst ein
+
 ## 1.0.0 – 27.12.2026 (erstes öffentliches Release)
 - Tastenkürzel: Schalter „Nach „hier bleiben“ Fokus beim verschobenen Fenster lassen“ (Standard an) – die Kürzel rechnen vom Desktop des Fensters aus, es lässt sich so weiter schieben oder zurückholen; aus = oberstes Fenster hier wird aktiv. Nach dem Ziehen mit „hier bleiben“ wird immer das oberste Fenster hier aktiv
 - Meldung beim Desktop-Wechsel: Optionen „Namen des Desktops anzeigen“ und „Alle Desktops als Leiste zeigen“

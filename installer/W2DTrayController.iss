@@ -2,7 +2,7 @@
 ; Bauen: build.bat (lokal) oder GitHub Actions. Version von außen: ISCC /DAppVersion=1.2.3
 
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.0.1"
 #endif
 #define AppName "Window2Desktop Tray Controller"
 #define AppExe "W2DTrayController.exe"
@@ -39,8 +39,16 @@ ShowLanguageDialog=no
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "german"; MessagesFile: "compiler:Languages\German.isl"
 
+[CustomMessages]
+german.AutoStart=Mit Windows starten
+german.Additional=Zusätzlich:
+english.AutoStart=Start with Windows
+english.Additional=Additional options:
+
 [Tasks]
-; „Mit Windows starten“ setzt das Programm beim ersten Start selbst (abschaltbar in den Einstellungen)
+; wie beim AV Tray Controller; das Programm schaltet den Autostart beim ersten Start nur selbst ein, wenn es ohne
+; Installer gestartet wurde (Merker AutostartByInstaller)
+Name: "autostart"; Description: "{cm:AutoStart}"; GroupDescription: "{cm:Additional}"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
@@ -53,6 +61,12 @@ Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
+; Autostart (gleicher Eintrag, den das Programm selbst über „Mit Windows starten“ setzt) – ohne Haken entfernen
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#RunValue}"; ValueData: """{app}\{#AppExe}"""; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#RunValue}"; Flags: deletevalue; Tasks: not autostart
+; Merker für das Programm: Der Installer hat über den Autostart entschieden
+Root: HKCU; Subkey: "Software\W2DTrayController"; ValueType: string; ValueName: "AutostartByInstaller"; ValueData: "1"; Tasks: autostart
+Root: HKCU; Subkey: "Software\W2DTrayController"; ValueType: string; ValueName: "AutostartByInstaller"; ValueData: "0"; Tasks: not autostart
 ; Beim Deinstallieren: Autostart-Eintrag und Einstellungen entfernen
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "{#RunValue}"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\W2DTrayController"; ValueType: none; Flags: uninsdeletekey

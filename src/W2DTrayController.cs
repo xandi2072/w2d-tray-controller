@@ -29,8 +29,8 @@ using WinTimer = System.Windows.Forms.Timer;
 [assembly: AssemblyTitle("Window2Desktop Tray Controller")]
 [assembly: AssemblyProduct("Window2Desktop Tray Controller")]
 [assembly: AssemblyCopyright("© 2026 Andreas Stegmann")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 namespace W2DTrayController
 {
@@ -5882,7 +5882,9 @@ namespace W2DTrayController
             if (!Settings.FirstRunDone)
             {
                 Settings.FirstRunDone = true;
-                Settings.Autostart = true;   // Voreinstellung: mit Windows starten (Andi, 25.12.2026)
+                // Voreinstellung: mit Windows starten (Andi, 25.12.2026) – außer der Installer hat schon entschieden
+                // (Option „Mit Windows starten“, Merker AutostartByInstaller; Andi 28.12.2026, wie beim AV Tray Controller)
+                if (Settings.Get("AutostartByInstaller", null) == null) Settings.Autostart = true;
                 card.ShowMessage(L.T("msg.running"), L.T("msg.running.sub", DragCombo.Text(Settings.DragFollow)), Palette.AppColor, Glyph.Desktops);
             }
         }
