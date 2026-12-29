@@ -937,6 +937,46 @@ namespace W2DTrayController
             finally { Release(vdm); }
         }
 
+        // Fenster an alle Desktops anheften / lösen (IVirtualDesktopPinnedApps, wie „Dieses Fenster auf allen Desktops
+        // anzeigen“ in der Taskansicht). Für „verschieben und wechseln“: angeheftet bleibt das Fenster beim Wechsel sichtbar
+        // (vorher verschwand es kurz, Andi 29.12.). Schnittstelle seit Windows 10 unverändert.
+        static readonly Guid CLSID_PinnedApps = new Guid("B5A399E7-1C87-46B8-88E9-FC5747B171BD");
+        static readonly Guid IID_PinnedApps = new Guid("4CE81583-1E4C-4632-A621-07A53543148F");
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnPtrOutBool(IntPtr self, IntPtr a, out int value);
+        IntPtr pinned;
+
+        IntPtr Pinned()
+        {
+            if (pinned != IntPtr.Zero) return pinned;
+            var qs = (FnQueryService)Slot(shell, 3, typeof(FnQueryService));
+            Guid sid = CLSID_PinnedApps, iid = IID_PinnedApps;
+            Check(qs(shell, ref sid, ref iid, out pinned), "vd.connect");
+            return pinned;
+        }
+
+        // true, wenn W2D das Fenster angeheftet hat (war es schon angeheftet, bleibt es so und es kommt false)
+        public bool PinWindow(IntPtr hwnd)
+        {
+            var p = Pinned();
+            IntPtr view = ViewOf(hwnd);
+            try
+            {
+                int isPinned;
+                if (((FnPtrOutBool)Slot(p, 6, typeof(FnPtrOutBool)))(p, view, out isPinned) >= 0 && isPinned != 0) return false;
+                Check(((FnPtr)Slot(p, 7, typeof(FnPtr)))(p, view), "vd.move");
+                return true;
+            }
+            finally { Release(view); }
+        }
+
+        public void UnpinWindow(IntPtr hwnd)
+        {
+            var p = Pinned();
+            IntPtr view = ViewOf(hwnd);
+            try { Check(((FnPtr)Slot(p, 8, typeof(FnPtr)))(p, view), "vd.move"); }
+            finally { Release(view); }
+        }
+
         // Wechselt auf Desktop index (0-basiert) – für das Desktop-Panel am Tray-Symbol
         public void SwitchTo(int index)
         {
@@ -974,6 +1014,7 @@ namespace W2DTrayController
 
         public void Dispose()
         {
+            Release(pinned); pinned = IntPtr.Zero;
             Release(manager); manager = IntPtr.Zero;
             Release(views); views = IntPtr.Zero;
             Release(shell); shell = IntPtr.Zero;
@@ -6232,6 +6273,46 @@ namespace W2DTrayController
         // stören beim Nachspielen: Umschalt und Alt (Strg und Win gehören selbst zum Kürzel Strg + Win + Pfeil)
         static bool BlockingModifierDown() { return Down(0x10) || Down(0x12); }
 
+        // „Verschieben und wechseln“ ohne Flackern: Fenster für den Wechsel an alle Desktops anheften (bleibt sichtbar, mit
+        // Animation gleiten die Desktops dahinter durch), danach lösen und auf dem Ziel-Desktop ablegen, nach vorn holen.
+        // Klappt das Anheften nicht, wie bisher: erst verschieben, dann wechseln.
+        void FollowMove(IntPtr hwnd, int from, int to)
+        {
+            bool anim = Settings.AnimatedSwitch && from >= 0;
+            bool pinnedByUs = false;
+            try { using (var s = VDSession.Open()) pinnedByUs = s.PinWindow(hwnd); }
+            catch (Exception) { pinnedByUs = false; }
+            Action finish = () =>
+            {
+                try
+                {
+                    using (var s = VDSession.Open())
+                    {
+                        if (pinnedByUs) s.UnpinWindow(hwnd);
+                        s.MoveWindow(hwnd, to, false);   // jetzt der aktuelle Desktop – Fenster bleibt sichtbar
+                    }
+                }
+                catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
+                if (anim) FocusAfterSwitch(hwnd); else Native.SetForegroundWindow(hwnd);
+            };
+            if (!pinnedByUs)
+            {
+                // Ausweichweg (z. B. schon angeheftet oder Schnittstelle fehlt): verschieben, dann wechseln
+                try { using (var s = VDSession.Open()) s.MoveWindow(hwnd, to, !anim); }
+                catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); return; }
+                if (anim) SwitchAnimated(from, to, () => FocusAfterSwitch(hwnd));
+                else Native.SetForegroundWindow(hwnd);
+                return;
+            }
+            if (anim) SwitchAnimated(from, to, finish);
+            else
+            {
+                try { using (var s = VDSession.Open()) s.SwitchTo(to); }
+                catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
+                finish();
+            }
+        }
+
         // nach dem animierten Wechsel: Fenster nach vorn – bis zu dreimal (Windows aktiviert nach dem Gleiten selbst noch ein
         // Fenster, und das Loslassen der Kürzel kann den ersten Versuch zunichtemachen)
         void FocusAfterSwitch(IntPtr hwnd)
@@ -6288,8 +6369,8 @@ namespace W2DTrayController
                         t.Stop(); t.Dispose();
                         if (switchTimer == t) switchTimer = null;
                         try { using (var vd = VDSession.Open()) vd.SwitchTo(to); }
-                        catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); return; }
-                        if (after != null) after();
+                        catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
+                        if (after != null) after();   // immer – z. B. löst es ein angeheftetes Fenster wieder
                         return;
                     }
                     // sofort los (Andi 29.12.: wie ohne Animation) – gehaltenes Strg/Win wird mitbenutzt
@@ -6867,13 +6948,12 @@ namespace W2DTrayController
                 using (var s = VDSession.Open())
                 {
                     index = target == PickerOverlay.NewDesktop ? s.CreateDesktop() : target;
-                    // mit Animation: erst nur verschieben, dann wie Strg + Win + Pfeil hinübergleiten
-                    s.MoveWindow(hwnd, index, follow && !Settings.AnimatedSwitch);
+                    // mitwechseln: verschieben und wechseln übernimmt FollowMove (ohne Flackern)
+                    if (!follow) s.MoveWindow(hwnd, index, false);
                     list = s.GetDesktops(out current);
                 }
                 RevealGhostTarget();
-                if (follow && Settings.AnimatedSwitch) { IntPtr h = hwnd; SwitchAnimated(current, index, () => FocusAfterSwitch(h)); }
-                else if (follow) Native.SetForegroundWindow(hwnd);
+                if (follow) FollowMove(hwnd, current, index);
                 else { FocusCurrentDesktop(hwnd); Moved(index, list, current); }   // ohne Mitwechseln ist „current“ noch der Ausgangs-Desktop
             }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
@@ -6994,11 +7074,10 @@ namespace W2DTrayController
                         System.Media.SystemSounds.Beep.Play();
                         return;
                     }
-                    s.MoveWindow(hwnd, target, follow && !Settings.AnimatedSwitch);
+                    if (!follow) s.MoveWindow(hwnd, target, false);
                     current = from;   // für das Richtungs-Symbol der Meldung
                 }
-                if (follow && Settings.AnimatedSwitch && here >= 0) { IntPtr h = hwnd; SwitchAnimated(here, target, () => FocusAfterSwitch(h)); }
-                else if (follow) Native.SetForegroundWindow(hwnd);
+                if (follow) FollowMove(hwnd, here, target);
                 else if (Settings.KeysKeepFocus)
                 {
                     // Fokus bleibt (macht Windows selbst). Nur wenn es zurück auf diesem Desktop ist, sichtbar nach vorn holen –
