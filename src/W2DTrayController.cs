@@ -6194,6 +6194,21 @@ namespace W2DTrayController
         // stören beim Nachspielen: Umschalt und Alt (Strg und Win gehören selbst zum Kürzel Strg + Win + Pfeil)
         static bool BlockingModifierDown() { return Down(0x10) || Down(0x12); }
 
+        // nach dem animierten Wechsel: Fenster nach vorn – bis zu dreimal (Windows aktiviert nach dem Gleiten selbst noch ein
+        // Fenster, und das Loslassen der Kürzel kann den ersten Versuch zunichtemachen)
+        void FocusAfterSwitch(IntPtr hwnd)
+        {
+            int tries = 0;
+            var t = new WinTimer { Interval = 150 };
+            t.Tick += (s, e) =>
+            {
+                tries++;
+                if (ForceForeground(hwnd) && tries >= 2 || tries >= 4) { t.Stop(); t.Dispose(); }
+            };
+            ForceForeground(hwnd);
+            t.Start();
+        }
+
         void SwitchAnimated(int from, int to, Action after)
         {
             if (switchTimer != null) { switchTimer.Stop(); switchTimer.Dispose(); switchTimer = null; }
@@ -6816,7 +6831,7 @@ namespace W2DTrayController
                     list = s.GetDesktops(out current);
                 }
                 RevealGhostTarget();
-                if (follow && Settings.AnimatedSwitch) { IntPtr h = hwnd; SwitchAnimated(current, index, () => Native.SetForegroundWindow(h)); }
+                if (follow && Settings.AnimatedSwitch) { IntPtr h = hwnd; SwitchAnimated(current, index, () => FocusAfterSwitch(h)); }
                 else if (follow) Native.SetForegroundWindow(hwnd);
                 else { FocusCurrentDesktop(hwnd); Moved(index, list, current); }   // ohne Mitwechseln ist „current“ noch der Ausgangs-Desktop
             }
@@ -6876,6 +6891,23 @@ namespace W2DTrayController
             }
         }
 
+        // Fenster sicher nach vorn holen: Windows verweigert SetForegroundWindow, wenn die letzte Eingabe nicht von W2D kam
+        // (z. B. das Loslassen der Tastenkürzel nach dem animierten Wechsel) – dann kurz an den Eingabe-Thread des Vordergrunds
+        // hängen und erneut versuchen
+        static bool ForceForeground(IntPtr hwnd)
+        {
+            if (Native.GetForegroundWindow() == hwnd) return true;
+            if (Native.SetForegroundWindow(hwnd) && Native.GetForegroundWindow() == hwnd) return true;
+            uint dummy;
+            uint fgThread = Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out dummy), me = GetCurrentThreadId();
+            if (fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true))
+            {
+                Native.SetForegroundWindow(hwnd);
+                AttachThreadInput(me, fgThread, false);
+            }
+            return Native.GetForegroundWindow() == hwnd;
+        }
+
         static bool IsShellWindow(IntPtr hwnd)
         {
             string c = Native.ClassOf(hwnd);
@@ -6924,7 +6956,7 @@ namespace W2DTrayController
                     s.MoveWindow(hwnd, target, follow && !Settings.AnimatedSwitch);
                     current = from;   // für das Richtungs-Symbol der Meldung
                 }
-                if (follow && Settings.AnimatedSwitch && here >= 0) { IntPtr h = hwnd; SwitchAnimated(here, target, () => Native.SetForegroundWindow(h)); }
+                if (follow && Settings.AnimatedSwitch && here >= 0) { IntPtr h = hwnd; SwitchAnimated(here, target, () => FocusAfterSwitch(h)); }
                 else if (follow) Native.SetForegroundWindow(hwnd);
                 else if (Settings.KeysKeepFocus)
                 {
