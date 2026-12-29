@@ -4255,9 +4255,9 @@ namespace W2DTrayController
                     using (var pen = new Pen(dark ? color : Palette.Mix(bg, color, 0.9f), 1f))
                         g.DrawPath(pen, p);
             }
+            // Leiste in „Klein“: Zahl 1 px tiefer (Andi 29.12.)
+            float dy = k < 1 && Settings.SwitchBannerSize == "s" ? Dpi.S(1) : 0;
             using (var b = new SolidBrush(cur ? on : CardFore))
-                // Leiste in „Klein“: Zahl 1 px tiefer (Andi 29.12.)
-                float dy = k < 1 && Settings.SwitchBannerSize == "s" ? Dpi.S(1) : 0;
                 g.DrawString((i + 1).ToString(), f, b, new RectangleF(r.X, r.Y - Z(3 * k) + dy, r.Width, r.Height), center);
             if (bar)
             {
