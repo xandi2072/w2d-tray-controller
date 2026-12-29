@@ -5618,68 +5618,6 @@ namespace W2DTrayController
         int AddHint(Control parent, string text, int y) { return AddHintAt(parent, text, 16, y, W - 32); }
     }
 
-    // Standbild eines Fensters als oberste Ebene an seiner Stelle – während des animierten Desktop-Wechsels beim
-    // „verschieben und wechseln“, damit das Fenster stehen zu bleiben scheint, während die Desktops darunter gleiten
-    // (Windows animiert auch angeheftete Fenster mit, Andi 29.12.)
-    sealed class StillFrame : NativeWindow, IDisposable
-    {
-        [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
-        [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out Native.RECT r, int size);
-
-        public StillFrame()
-        {
-            var cp = new CreateParams();
-            cp.Caption = Program.Name;
-            cp.Style = unchecked((int)0x80000000);
-            cp.ExStyle = 0x80000 | 0x20 | 0x80 | 0x8000000 | 0x8;   // LAYERED | TRANSPARENT | TOOLWINDOW | NOACTIVATE | TOPMOST
-            CreateHandle(cp);
-        }
-
-        public bool ShowFor(IntPtr hwnd)
-        {
-            Native.RECT wr, fr;
-            if (!Native.GetWindowRect(hwnd, out wr)) return false;
-            if (DwmGetWindowAttribute(hwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out fr, Marshal.SizeOf(typeof(Native.RECT))) != 0) fr = wr;
-            int ww = wr.Right - wr.Left, wh = wr.Bottom - wr.Top, fw = fr.Right - fr.Left, fh = fr.Bottom - fr.Top;
-            if (ww <= 0 || wh <= 0 || fw <= 0 || fh <= 0 || fw * (long)fh > 40000000L) return false;
-            try
-            {
-                using (var full = new Bitmap(ww, wh, PixelFormat.Format32bppArgb))
-                using (var shot = new Bitmap(fw, fh, PixelFormat.Format32bppArgb))
-                {
-                    bool ok;
-                    using (var g = Graphics.FromImage(full))
-                    {
-                        IntPtr hdc = g.GetHdc();
-                        try { ok = PrintWindow(hwnd, hdc, 2 /* PW_RENDERFULLCONTENT */); }
-                        finally { g.ReleaseHdc(hdc); }
-                    }
-                    if (!ok) return false;
-                    using (var g = Graphics.FromImage(shot))
-                    {
-                        g.Clear(Color.Transparent);
-                        // Windows 11 rundet die Fensterecken – Standbild ebenso (sonst schwarze Ecken)
-                        float rad = Theme.IsWin11 ? 8 * Dpi.F : 0;
-                        g.SmoothingMode = SmoothingMode.AntiAlias;
-                        using (var tb = new TextureBrush(full, new Rectangle(fr.Left - wr.Left, fr.Top - wr.Top, fw, fh)))
-                        using (var p = rad > 0 ? Palette.Round(new RectangleF(0, 0, fw, fh), rad) : null)
-                        {
-                            if (p != null) g.FillPath(tb, p); else g.FillRectangle(tb, 0, 0, fw, fh);
-                        }
-                    }
-                    Native.PushLayered(Handle, shot, fr.Left, fr.Top, 255);
-                }
-                Native.ShowWindow(Handle, 4);
-                return true;
-            }
-            catch (Exception) { return false; }
-        }
-
-        public void HideFrame() { Native.ShowWindow(Handle, 0); }
-
-        public void Dispose() { DestroyHandle(); }
-    }
-
     // =======================================================================
     // Verkleinern-Effekt beim Ziehen: Standbild des Fensters schrumpft und hängt am Mauszeiger,
     // das echte Fenster ist solange unsichtbar (Deckkraft 0). Die echte Größe lässt sich während des
@@ -5992,7 +5930,6 @@ namespace W2DTrayController
         readonly DragGhost ghost;
         readonly StatusCard card = new StatusCard();
         readonly SwitchBanner banner = new SwitchBanner();
-        StillFrame still;
         readonly HotkeyWindow hotkeys;
         readonly Native.WinEventProc hookProc;   // Feld, damit der GC den Delegaten nicht einsammelt
         readonly IntPtr hook;
@@ -6036,7 +5973,7 @@ namespace W2DTrayController
             ToolStripManager.Renderer = new ModernRenderer();
 
             IntPtr old = Dpi.EnterPerMonitor();
-            try { overlay = new PickerOverlay(); ghost = new DragGhost(); still = new StillFrame(); }
+            try { overlay = new PickerOverlay(); ghost = new DragGhost(); }
             finally { Dpi.Leave(old); }
 
             menu = BuildMenu();
@@ -6356,7 +6293,6 @@ namespace W2DTrayController
                     }
                 }
                 catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
-                if (still != null) still.HideFrame();
                 if (anim) FocusAfterSwitch(hwnd); else Native.SetForegroundWindow(hwnd);
             };
             if (!pinnedByUs)
@@ -6368,14 +6304,7 @@ namespace W2DTrayController
                 else Native.SetForegroundWindow(hwnd);
                 return;
             }
-            if (anim)
-            {
-                // Standbild des Fensters obenauf, solange die Desktops gleiten
-                IntPtr old = Dpi.EnterPerMonitor();
-                try { if (still != null) still.ShowFor(hwnd); }
-                finally { Dpi.Leave(old); }
-                SwitchAnimated(from, to, finish);
-            }
+            if (anim) SwitchAnimated(from, to, finish);
             else
             {
                 try { using (var s = VDSession.Open()) s.SwitchTo(to); }
@@ -7178,7 +7107,6 @@ namespace W2DTrayController
             hotkeys.Dispose();
             ResetGhost();
             ghost.Dispose();
-            if (still != null) still.Dispose();
             overlay.Dispose();
             card.Dispose();
             banner.Dispose();
