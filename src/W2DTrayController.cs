@@ -4802,6 +4802,15 @@ namespace W2DTrayController
         protected override bool ShowWithoutActivation { get { return false; } }
 
         // am Symbol öffnen: 12 px Abstand innerhalb des Arbeitsbereichs (wie das Menü), waagerecht mittig an der Maus
+        // an fester Stelle öffnen (nach einem Wechsel aus dem Panel: dieselbe Position wie vorher)
+        public void ShowAt(Point location)
+        {
+            Location = location;
+            Show();
+            Activate();
+            Native.SetForegroundWindow(Handle);
+        }
+
         public void ShowNear(Point at)
         {
             var area = Screen.FromPoint(at).WorkingArea;
@@ -4852,8 +4861,10 @@ namespace W2DTrayController
             // „+“: neuen Desktop anlegen, aber hier bleiben – Panel bleibt offen (wie „Neuer Desktop“ in der Taskansicht;
             // Andi 27.12.: man will meist gleich ein Fenster hinüberschieben)
             if (h == -1) { add(); return; }
-            Close();
-            if (h != current) choose(h);
+            // Desktop wechseln – das Panel bleibt (TrayApp öffnet es auf dem neuen Desktop an derselben Stelle neu, Andi 29.12.);
+            // Klick auf den aktuellen Desktop schließt es wie bisher
+            if (h == current) { Close(); return; }
+            choose(h);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -6185,18 +6196,37 @@ namespace W2DTrayController
             // (das Panel schließt sich beim Klick schon selbst – kurz danach nicht gleich wieder öffnen)
             if ((DateTime.Now - panelClosed).TotalMilliseconds < 400) return;
             if (panel != null && !panel.IsDisposed) { panel.Close(); return; }
+            OpenPanel(null);
+        }
+
+        // Desktop-Panel öffnen: an der Maus (Tray-Klick) oder an fester Stelle (nach einem Wechsel aus dem Panel)
+        void OpenPanel(Point? at)
+        {
             List<DesktopInfo> list;
             int current;
             try { using (var s = VDSession.Open()) list = s.GetDesktops(out current); }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); return; }
             panel = new DesktopPanel(list, current, SwitchFromPanel, RemoveFromPanel, AddFromPanel, () => ShowSettings(0));
-            panel.FormClosed += (s2, e2) => { panelClosed = DateTime.Now; var p = panel; panel = null; if (p != null) p.Dispose(); };
-            panel.ShowNear(Cursor.Position);
+            var mine = panel;
+            // Close() gibt ein nicht-modales Fenster selbst frei – hier nicht zusätzlich (der Wechsel schließt es mitten im Klick)
+            panel.FormClosed += (s2, e2) => { panelClosed = DateTime.Now; if (panel == mine) panel = null; };
+            if (at.HasValue) panel.ShowAt(at.Value); else panel.ShowNear(Cursor.Position);
         }
+
+        // Meldung beim Desktop-Wechsel unterdrücken, solange der Wechsel aus dem Panel kommt (das Panel zeigt den Desktop)
+        DateTime noBannerUntil = DateTime.MinValue;
 
         // Panel: Kachel angeklickt (index) bzw. „+“ (-1 = neuen Desktop anlegen und hinwechseln)
         void SwitchFromPanel(int index)
         {
+            // kommt der Wechsel aus dem offenen Panel: danach an derselben Stelle neu öffnen (auf dem neuen Desktop)
+            Point? reopen = null;
+            if (panel != null && !panel.IsDisposed && panel.Visible)
+            {
+                reopen = panel.Location;
+                noBannerUntil = DateTime.Now.AddMilliseconds(1500);
+                var old = panel; panel = null; old.Close();
+            }
             try
             {
                 using (var s = VDSession.Open())
@@ -6206,6 +6236,11 @@ namespace W2DTrayController
                 }
             }
             catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
+            if (reopen.HasValue)
+            {
+                panelClosed = DateTime.MinValue;
+                OpenPanel(reopen);
+            }
         }
 
         // „Verschieben und wechseln“ ohne kurzes Verschwinden: Fenster anheften, wechseln, lösen und auf dem (jetzt aktuellen)
@@ -6474,7 +6509,8 @@ namespace W2DTrayController
                     desktopCount = list.Count;
                     currentDesktopName = list[current].Name;
                     RefreshTrayIcon();
-                    if (!first && Settings.SwitchBanner) banner.ShowDesktop(current, list);
+                    if (!first && Settings.SwitchBanner && DateTime.Now > noBannerUntil && (panel == null || panel.IsDisposed))
+                        banner.ShowDesktop(current, list);
                 }
             }
             catch (Exception) { CloseWatch(); watchRetryAt = Environment.TickCount + 1000; }
