@@ -920,6 +920,22 @@ namespace W2DTrayController
 
         // Desktop eines Fensters (Index in list, -1 = unbekannt) – über die dokumentierte Schnittstelle IVirtualDesktopManager
         [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnHwndOutGuid(IntPtr self, IntPtr hwnd, out Guid id);
+        // liegt das Fenster auf dem gerade sichtbaren Desktop? (IVirtualDesktopManager::IsWindowOnCurrentVirtualDesktop;
+        // Werkzeugfenster zeigt Windows auf allen Desktops – dann true)
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int FnHwndOutBool(IntPtr self, IntPtr hwnd, out int value);
+        public static bool IsOnCurrentDesktop(IntPtr hwnd)
+        {
+            Guid clsid = new Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A"), iid = new Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B");
+            IntPtr vdm;
+            if (Native.CoCreateInstance(ref clsid, IntPtr.Zero, 0x17, ref iid, out vdm) < 0 || vdm == IntPtr.Zero) return false;
+            try
+            {
+                int on;
+                return ((FnHwndOutBool)Slot(vdm, 3, typeof(FnHwndOutBool)))(vdm, hwnd, out on) >= 0 && on != 0;
+            }
+            finally { Release(vdm); }
+        }
+
         public static int DesktopOfWindow(IntPtr hwnd, List<DesktopInfo> list)
         {
             Guid clsid = new Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A"), iid = new Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B");
@@ -4824,7 +4840,9 @@ namespace W2DTrayController
         }
 
         protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Theme.RoundCorners(Handle); }
-        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!IsDisposed) Close(); }
+        // beim Wechsel aus dem Panel heraus nicht schließen (der Wechsel nimmt kurz den Fokus)
+        public bool KeepOpen;
+        protected override void OnDeactivate(EventArgs e) { base.OnDeactivate(e); if (!IsDisposed && !KeepOpen) Close(); }
         protected override void OnKeyDown(KeyEventArgs e) { if (e.KeyCode == Keys.Escape) Close(); base.OnKeyDown(e); }
 
         // Treffer inkl. halbem Abstand rundum – zwischen zwei Kacheln gilt die nähere, so springt die Zeile unten nicht
@@ -6219,14 +6237,10 @@ namespace W2DTrayController
         // Panel: Kachel angeklickt (index) bzw. „+“ (-1 = neuen Desktop anlegen und hinwechseln)
         void SwitchFromPanel(int index)
         {
-            // kommt der Wechsel aus dem offenen Panel: danach an derselben Stelle neu öffnen (auf dem neuen Desktop)
-            Point? reopen = null;
-            if (panel != null && !panel.IsDisposed && panel.Visible)
-            {
-                reopen = panel.Location;
-                noBannerUntil = DateTime.Now.AddMilliseconds(1500);
-                var old = panel; panel = null; old.Close();
-            }
+            // kommt der Wechsel aus dem offenen Panel: Panel stehen lassen (Werkzeugfenster zeigt Windows auf allen Desktops –
+            // kein Neuöffnen, kein Aufblitzen, Andi 29.12.) und danach nur die Kacheln aktualisieren
+            var keep = panel != null && !panel.IsDisposed && panel.Visible ? panel : null;
+            if (keep != null) { keep.KeepOpen = true; noBannerUntil = DateTime.Now.AddMilliseconds(1500); }
             try
             {
                 using (var s = VDSession.Open())
@@ -6236,10 +6250,28 @@ namespace W2DTrayController
                 }
             }
             catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
-            if (reopen.HasValue)
+            if (keep == null || keep.IsDisposed) return;
+            if (VDSession.IsOnCurrentDesktop(keep.Handle))
             {
+                try
+                {
+                    List<DesktopInfo> list;
+                    int current;
+                    using (var s = VDSession.Open()) list = s.GetDesktops(out current);
+                    keep.Reload(list, current);
+                }
+                catch (Exception) { }
+                keep.Activate();
+                Native.SetForegroundWindow(keep.Handle);
+                keep.KeepOpen = false;
+            }
+            else
+            {
+                // Windows hat das Panel auf dem alten Desktop gelassen: an derselben Stelle neu öffnen
+                Point at = keep.Location;
+                panel = null; keep.Close();
                 panelClosed = DateTime.MinValue;
-                OpenPanel(reopen);
+                OpenPanel(at);
             }
         }
 
