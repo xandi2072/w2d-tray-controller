@@ -88,3 +88,7 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   (`-light`), freigestellt aus Weiß-/Schwarz-Paaren bei 225 % (hell: `Set Weiss NEU` + `Set Schwarz NEU2`, dunkel: `Set Weiss Dark Mode` +
   erste Hälfte von `Set Schwarz Dark Mode`). Alpha = 255 − (Weiß − Schwarz), Kartenflächen innen voll deckend, Menü-Versatz
   ausgeglichen. Auswahl davon auf 200 % verkleinert in `docs/screenshots` fürs README. xandi.org macht Andi in einer eigenen Session
+- **1.1.0 in Arbeit** (29.12.2026, gepusht, NICHT getaggt – Andi testet in Ruhe): Wechsel-Leiste anklickbar (bleibt unter der Maus
+  sichtbar), Desktop-Wechsel mit Animation (Strg + Win + Pfeil nachgespielt, `SwitchAnimated`; wartet bis 0,6 s aufs Loslassen der
+  Umschalttasten, sonst sofort ohne Animation; eigene Kürzel währenddessen abgemeldet). Schalter Einstellungen → Allgemein.
+  Offen: Schrittabstand 260 ms ggf. anpassen, dann Tag `v1.1.0` nach Andis Okay
