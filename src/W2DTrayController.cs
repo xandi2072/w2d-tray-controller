@@ -6181,9 +6181,10 @@ namespace W2DTrayController
 
         // ---------- Desktop-Wechsel mit Animation ----------
         // Windows gleitet nur beim eigenen Tastenkürzel Strg + Win + Pfeil. Das wird hier nachgespielt: Strg und Win halten,
-        // Pfeil so oft wie Desktops dazwischen (Pause je Schritt für die Animation), dann loslassen. Vorher warten, bis der
-        // Benutzer alle Umschalttasten losgelassen hat – sonst ergäben z. B. ein gehaltenes Umschalt + Win + Pfeil andere
-        // Windows-Befehle (Fenster auf anderen Bildschirm). after: danach (z. B. Fenster nach vorn holen)
+        // Pfeil so oft wie Desktops dazwischen (Pause je Schritt für die Animation), dann loslassen. Vorher bis 0,6 s warten,
+        // bis der Benutzer alle Umschalttasten losgelassen hat – sonst ergäben z. B. ein gehaltenes Umschalt + Win + Pfeil
+        // andere Windows-Befehle (Fenster auf anderen Bildschirm); hält er länger, sofort ohne Animation wechseln.
+        // after: danach (z. B. Fenster nach vorn holen)
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
         WinTimer switchTimer;
@@ -6210,7 +6211,19 @@ namespace W2DTrayController
             {
                 if (!held)
                 {
-                    if (ModifierDown() && waited < 2000) { waited += 30; return; }
+                    if (ModifierDown())
+                    {
+                        waited += 30;
+                        if (waited < 600) return;
+                        // Tasten bleiben gehalten (Andi 29.12.: sonst ging der Wechsel verloren) – ohne Animation sofort wechseln;
+                        // nachgespielte Tasten würden sich mit den gehaltenen mischen (z. B. Umschalt + Win + Pfeil = anderer Bildschirm)
+                        t.Stop(); t.Dispose();
+                        if (switchTimer == t) switchTimer = null;
+                        try { using (var vd = VDSession.Open()) vd.SwitchTo(to); }
+                        catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); return; }
+                        if (after != null) after();
+                        return;
+                    }
                     hotkeys.Apply(false);                         // eigene Kürzel kurz abmelden (falls auf Strg + Win + Pfeil gelegt)
                     keybd_event(0xA2, 0, 0, UIntPtr.Zero);       // Strg links
                     keybd_event(0x5B, 0, EXT, UIntPtr.Zero);     // Win links
