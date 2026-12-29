@@ -4256,7 +4256,9 @@ namespace W2DTrayController
                         g.DrawPath(pen, p);
             }
             using (var b = new SolidBrush(cur ? on : CardFore))
-                g.DrawString((i + 1).ToString(), f, b, new RectangleF(r.X, r.Y - Z(3 * k), r.Width, r.Height), center);
+                // Leiste in „Klein“: Zahl 1 px tiefer (Andi 29.12.)
+                float dy = k < 1 && Settings.SwitchBannerSize == "s" ? Dpi.S(1) : 0;
+                g.DrawString((i + 1).ToString(), f, b, new RectangleF(r.X, r.Y - Z(3 * k) + dy, r.Width, r.Height), center);
             if (bar)
             {
                 float bw = Z(20 * k), bh = Math.Max(2f, Z(35 * k) / 10f);   // 3,5 px × k × Skalierung
