@@ -377,6 +377,8 @@ namespace W2DTrayController
         public static bool FollowKeys { get { return GetBool("FollowKeys", true); } set { PutBool("FollowKeys", value); } }
         // Andi 27.12.: nach „hier bleiben“ per Tastenkürzel den Fokus beim verschobenen Fenster lassen – die Kürzel rechnen
         // dann vom Desktop des Fensters aus (weiter schieben / zurückholen); aus = Fokus an das oberste Fenster hier
+        // Andi 29.12.2026: Desktop-Wechsel mit der Gleit-Animation von Windows (Strg + Win + Pfeil nachgespielt)
+        public static bool AnimatedSwitch { get { return GetBool("AnimatedSwitch", true); } set { PutBool("AnimatedSwitch", value); } }
         public static bool KeysKeepFocus { get { return GetBool("KeysKeepFocus", true); } set { PutBool("KeysKeepFocus", value); } }
 
         // ---------- Meldungen ----------
@@ -5156,6 +5158,13 @@ namespace W2DTrayController
             p.Controls.Add(Header(L.T("settings.startup"), 16, y));
             var auto = new ToggleSwitch { Text = L.T("menu.autostart"), Checked = Settings.Autostart, Location = new Point(16, y + 30), Width = W - 32 };
             p.Controls.Add(auto);
+            // Desktop-Wechsel mit Animation (Andi 29.12.2026)
+            y += 70;
+            Separator(p, y - 10);
+            p.Controls.Add(Header(L.T("settings.switching"), 16, y));
+            var anim = new ToggleSwitch { Text = L.T("settings.switching.animated"), Checked = Settings.AnimatedSwitch, Location = new Point(16, y + 30), Width = W - 32 };
+            p.Controls.Add(anim);
+            anim.CheckedChanged += (s, e) => Settings.AnimatedSwitch = anim.Checked;
             p.Height = y + 70;
 
             language.SelectedIndexChanged += (s, e) =>
@@ -6158,13 +6167,79 @@ namespace W2DTrayController
         {
             try
             {
+                int current;
                 using (var s = VDSession.Open())
                 {
                     if (index < 0) index = s.CreateDesktop();
-                    s.SwitchTo(index);
+                    s.GetDesktops(out current);
+                    if (!Settings.AnimatedSwitch || current < 0) s.SwitchTo(index);
                 }
+                if (Settings.AnimatedSwitch && current >= 0) SwitchAnimated(current, index, null);
             }
             catch (Exception ex) { Warn(L.T("vd.switch"), ex.Message); }
+        }
+
+        // ---------- Desktop-Wechsel mit Animation ----------
+        // Windows gleitet nur beim eigenen Tastenkürzel Strg + Win + Pfeil. Das wird hier nachgespielt: Strg und Win halten,
+        // Pfeil so oft wie Desktops dazwischen (Pause je Schritt für die Animation), dann loslassen. Vorher warten, bis der
+        // Benutzer alle Umschalttasten losgelassen hat – sonst ergäben z. B. ein gehaltenes Umschalt + Win + Pfeil andere
+        // Windows-Befehle (Fenster auf anderen Bildschirm). after: danach (z. B. Fenster nach vorn holen)
+        [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+        WinTimer switchTimer;
+
+        static bool ModifierDown()
+        {
+            foreach (int vk in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C })   // Umschalt, Strg, Alt, Win links/rechts
+                if ((GetAsyncKeyState(vk) & 0x8000) != 0) return true;
+            return false;
+        }
+
+        void SwitchAnimated(int from, int to, Action after)
+        {
+            if (switchTimer != null) { switchTimer.Stop(); switchTimer.Dispose(); switchTimer = null; }
+            int steps = Math.Abs(to - from);
+            if (steps == 0) { if (after != null) after(); return; }
+            byte arrow = (byte)(to > from ? 0x27 : 0x25);
+            const uint EXT = 0x1, UP = 0x2;
+            int waited = 0, done = 0;
+            bool held = false;
+            var t = new WinTimer { Interval = 30 };
+            switchTimer = t;
+            t.Tick += (s, e) =>
+            {
+                if (!held)
+                {
+                    if (ModifierDown() && waited < 2000) { waited += 30; return; }
+                    hotkeys.Apply(false);                         // eigene Kürzel kurz abmelden (falls auf Strg + Win + Pfeil gelegt)
+                    keybd_event(0xA2, 0, 0, UIntPtr.Zero);       // Strg links
+                    keybd_event(0x5B, 0, EXT, UIntPtr.Zero);     // Win links
+                    held = true;
+                    t.Interval = 40;
+                    return;
+                }
+                if (done < steps)
+                {
+                    keybd_event(arrow, 0, EXT, UIntPtr.Zero);
+                    keybd_event(arrow, 0, EXT | UP, UIntPtr.Zero);
+                    done++;
+                    t.Interval = done < steps ? 260 : 60;          // Zeit für die Animation zwischen den Schritten
+                    return;
+                }
+                keybd_event(0x5B, 0, EXT | UP, UIntPtr.Zero);
+                keybd_event(0xA2, 0, UP, UIntPtr.Zero);
+                ApplyHotkeys(false);
+                t.Stop(); t.Dispose();
+                if (switchTimer == t) switchTimer = null;
+                if (after != null)
+                {
+                    // nach der letzten Animation nach vorn holen
+                    var a = new WinTimer { Interval = 320 };
+                    a.Tick += (s2, e2) => { a.Stop(); a.Dispose(); after(); };
+                    a.Start();
+                }
+            };
+            t.Start();
         }
 
         // Panel: „+“ – neuen Desktop anlegen, auf dem aktuellen bleiben, Panel mit der neuen Liste offen lassen
@@ -6261,7 +6336,7 @@ namespace W2DTrayController
             string[] names;
             switch (page)
             {
-                case 0: names = new[] { "ThemeMode", "IconLook", "IconEffect", "Color", "ColorCustom", "TrayNumber", "TrayNumberStyle" }; break;   // eigene Farbe wieder neutral („+“)
+                case 0: names = new[] { "ThemeMode", "IconLook", "IconEffect", "Color", "ColorCustom", "TrayNumber", "TrayNumberStyle", "AnimatedSwitch" }; break;   // eigene Farbe wieder neutral („+“)
                 case 1: names = new[] { "DragFollow", "DragStay", "DragExpert", "FollowDrag", "PickerTrigger", "PickerSize", "PickerPosition", "PickerAtMouse", "PickerDistance", "ShrinkMode", "ShrinkSize", "ShowNewTile" }; break;
                 case 2:
                     var list = new List<string> { "Hotkeys", "KeysExpert", "FollowKeys", "KeysKeepFocus" };
@@ -6711,11 +6786,13 @@ namespace W2DTrayController
                 using (var s = VDSession.Open())
                 {
                     index = target == PickerOverlay.NewDesktop ? s.CreateDesktop() : target;
-                    s.MoveWindow(hwnd, index, follow);
+                    // mit Animation: erst nur verschieben, dann wie Strg + Win + Pfeil hinübergleiten
+                    s.MoveWindow(hwnd, index, follow && !Settings.AnimatedSwitch);
                     list = s.GetDesktops(out current);
                 }
                 RevealGhostTarget();
-                if (follow) Native.SetForegroundWindow(hwnd);
+                if (follow && Settings.AnimatedSwitch) { IntPtr h = hwnd; SwitchAnimated(current, index, () => Native.SetForegroundWindow(h)); }
+                else if (follow) Native.SetForegroundWindow(hwnd);
                 else { FocusCurrentDesktop(hwnd); Moved(index, list, current); }   // ohne Mitwechseln ist „current“ noch der Ausgangs-Desktop
             }
             catch (Exception ex) { Warn(L.T("msg.moveFailed"), ex.Message); }
@@ -6819,10 +6896,11 @@ namespace W2DTrayController
                         System.Media.SystemSounds.Beep.Play();
                         return;
                     }
-                    s.MoveWindow(hwnd, target, follow);
+                    s.MoveWindow(hwnd, target, follow && !Settings.AnimatedSwitch);
                     current = from;   // für das Richtungs-Symbol der Meldung
                 }
-                if (follow) Native.SetForegroundWindow(hwnd);
+                if (follow && Settings.AnimatedSwitch && here >= 0) { IntPtr h = hwnd; SwitchAnimated(here, target, () => Native.SetForegroundWindow(h)); }
+                else if (follow) Native.SetForegroundWindow(hwnd);
                 else if (Settings.KeysKeepFocus)
                 {
                     // Fokus bleibt (macht Windows selbst). Nur wenn es zurück auf diesem Desktop ist, sichtbar nach vorn holen –
