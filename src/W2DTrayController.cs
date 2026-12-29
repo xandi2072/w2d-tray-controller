@@ -6181,20 +6181,18 @@ namespace W2DTrayController
 
         // ---------- Desktop-Wechsel mit Animation ----------
         // Windows gleitet nur beim eigenen Tastenkürzel Strg + Win + Pfeil. Das wird hier nachgespielt: Strg und Win halten,
-        // Pfeil so oft wie Desktops dazwischen (Pause je Schritt für die Animation), dann loslassen. Vorher bis 0,6 s warten,
-        // bis der Benutzer alle Umschalttasten losgelassen hat – sonst ergäben z. B. ein gehaltenes Umschalt + Win + Pfeil
-        // andere Windows-Befehle (Fenster auf anderen Bildschirm); hält er länger, sofort ohne Animation wechseln.
+        // Pfeil so oft wie Desktops dazwischen (Pause je Schritt für die Animation), dann loslassen. Startet sofort; nur wenn
+        // Umschalt oder Alt gehalten werden, bis 0,6 s warten – sonst ergäbe z. B. Umschalt + Win + Pfeil einen anderen
+        // Windows-Befehl (Fenster auf anderen Bildschirm); hält er länger, sofort ohne Animation wechseln.
         // after: danach (z. B. Fenster nach vorn holen)
         [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
         [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
         WinTimer switchTimer;
 
-        static bool ModifierDown()
-        {
-            foreach (int vk in new[] { 0x10, 0x11, 0x12, 0x5B, 0x5C })   // Umschalt, Strg, Alt, Win links/rechts
-                if ((GetAsyncKeyState(vk) & 0x8000) != 0) return true;
-            return false;
-        }
+        static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+
+        // stören beim Nachspielen: Umschalt und Alt (Strg und Win gehören selbst zum Kürzel Strg + Win + Pfeil)
+        static bool BlockingModifierDown() { return Down(0x10) || Down(0x12); }
 
         void SwitchAnimated(int from, int to, Action after)
         {
@@ -6204,19 +6202,25 @@ namespace W2DTrayController
             byte arrow = (byte)(to > from ? 0x27 : 0x25);
             const uint EXT = 0x1, UP = 0x2;
             int waited = 0, done = 0;
-            bool held = false;
-            var t = new WinTimer { Interval = 30 };
+            bool started = false, ctrlOurs = false, winOurs = false;
+            var t = new WinTimer { Interval = 15 };
             switchTimer = t;
+            // Strg und Win sicher gedrückt halten: was der Benutzer nicht (mehr) hält, drückt W2D selbst – sonst würde aus einem
+            // späteren Schritt z. B. Win + Pfeil (Fenster andocken), wenn er Strg mittendrin loslässt
+            Action ensureHeld = () =>
+            {
+                if (!ctrlOurs && !Down(0x11)) { keybd_event(0xA2, 0, 0, UIntPtr.Zero); ctrlOurs = true; }
+                if (!winOurs && !Down(0x5B) && !Down(0x5C)) { keybd_event(0x5B, 0, EXT, UIntPtr.Zero); winOurs = true; }
+            };
             t.Tick += (s, e) =>
             {
-                if (!held)
+                if (!started)
                 {
-                    if (ModifierDown())
+                    if (BlockingModifierDown())
                     {
-                        waited += 30;
+                        waited += t.Interval;
                         if (waited < 600) return;
-                        // Tasten bleiben gehalten (Andi 29.12.: sonst ging der Wechsel verloren) – ohne Animation sofort wechseln;
-                        // nachgespielte Tasten würden sich mit den gehaltenen mischen (z. B. Umschalt + Win + Pfeil = anderer Bildschirm)
+                        // Umschalt/Alt bleiben gehalten – ohne Animation sofort wechseln (Andi 29.12.: sonst ging der Wechsel verloren)
                         t.Stop(); t.Dispose();
                         if (switchTimer == t) switchTimer = null;
                         try { using (var vd = VDSession.Open()) vd.SwitchTo(to); }
@@ -6224,23 +6228,22 @@ namespace W2DTrayController
                         if (after != null) after();
                         return;
                     }
+                    // sofort los (Andi 29.12.: wie ohne Animation) – gehaltenes Strg/Win wird mitbenutzt
                     hotkeys.Apply(false);                         // eigene Kürzel kurz abmelden (falls auf Strg + Win + Pfeil gelegt)
-                    keybd_event(0xA2, 0, 0, UIntPtr.Zero);       // Strg links
-                    keybd_event(0x5B, 0, EXT, UIntPtr.Zero);     // Win links
-                    held = true;
-                    t.Interval = 40;
-                    return;
+                    started = true;
                 }
                 if (done < steps)
                 {
+                    ensureHeld();
                     keybd_event(arrow, 0, EXT, UIntPtr.Zero);
                     keybd_event(arrow, 0, EXT | UP, UIntPtr.Zero);
                     done++;
                     t.Interval = done < steps ? 260 : 60;          // Zeit für die Animation zwischen den Schritten
                     return;
                 }
-                keybd_event(0x5B, 0, EXT | UP, UIntPtr.Zero);
-                keybd_event(0xA2, 0, UP, UIntPtr.Zero);
+                // nur loslassen, was W2D selbst gedrückt hat
+                if (winOurs) keybd_event(0x5B, 0, EXT | UP, UIntPtr.Zero);
+                if (ctrlOurs) keybd_event(0xA2, 0, UP, UIntPtr.Zero);
                 ApplyHotkeys(false);
                 t.Stop(); t.Dispose();
                 if (switchTimer == t) switchTimer = null;
