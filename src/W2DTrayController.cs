@@ -4157,7 +4157,8 @@ namespace W2DTrayController
             int w, h;
             // Schrift kleiner im Verhältnis zur Desktop-Fläche (Andi 27.12.)
             using (var fNum = new Font("Segoe UI Semibold", 28f * scale))
-            using (var fSmallNum = new Font("Segoe UI Semibold", 16f * scale))   // Leiste: Zahl/Fläche ~0,57 wie im Desktop-Panel (Andi 29.12.)
+            // Leiste: Zahl/Fläche ~0,57 wie im Desktop-Panel (Andi 29.12.); Größe auf ganze Pixel gerundet (scharf)
+            using (var fSmallNum = new Font("Segoe UI Semibold", (float)Math.Round(16f * scale * Dpi.F * 96f / 72f) * 72f / (96f * Dpi.F)))
             using (var fName = new Font("Segoe UI Semibold", 11.5f * scale))
             {
                 float nameW = 0, nameH = 0;
@@ -4729,7 +4730,8 @@ namespace W2DTrayController
         Rectangle[] tiles;
         int hover = -2;   // -2 keine, -1 „+“, sonst Index
         // Zahl etwas größer als in der Leiste „Sehr klein“ (Andi 29.12.: Verhältnis Zahl/Fläche wie in der Wechsel-Leiste, ~0,57)
-        readonly Font fNum = new Font("Segoe UI Semibold", Px(24f), GraphicsUnit.Pixel);
+        // auf ganze Pixel gerundet – sonst rastet die Schrift nicht sauber auf die Pixel ein (Andi: „schön scharf“)
+        readonly Font fNum = new Font("Segoe UI Semibold", (float)Math.Round(Px(24f)), GraphicsUnit.Pixel);
         readonly Font fFoot = new Font("Segoe UI", Px(9.75f), GraphicsUnit.Pixel);
         readonly ToolTip tip = new ToolTip();   // eigener Desktop-Name (falls vergeben) beim Überfahren
 
