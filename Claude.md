@@ -88,7 +88,7 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   (`-light`), freigestellt aus Weiß-/Schwarz-Paaren bei 225 % (hell: `Set Weiss NEU` + `Set Schwarz NEU2`, dunkel: `Set Weiss Dark Mode` +
   erste Hälfte von `Set Schwarz Dark Mode`). Alpha = 255 − (Weiß − Schwarz), Kartenflächen innen voll deckend, Menü-Versatz
   ausgeglichen. Auswahl davon auf 200 % verkleinert in `docs/screenshots` fürs README. xandi.org macht Andi in einer eigenen Session
-- **1.1.0 in Arbeit** (29.12.2026, gepusht, NICHT getaggt): Wechsel-Leiste anklickbar (bleibt unter der Maus sichtbar).
+- **1.1.0 veröffentlicht** (29.12.2026, Tag v1.1.0): Desktop-Panel bleibt beim Wechseln offen, Zahlen Panel/Leiste abgestimmt; Wechsel-Leiste anklickbar (bleibt unter der Maus sichtbar).
   Desktop-Wechsel mit Animation (Strg + Win + Pfeil nachgespielt, Tastatur-Mitleser, Umschalt/Alt umgemeldet) und das Anheften
   beim Mitwechseln (gegen kurzes Verschwinden des Fensters) wurden ausprobiert und am 29.12. auf Andis Wunsch zurückgerollt
   („wir verbasteln uns“) – Stand Code = Commit f0db63b. Ideen dazu: Animation nur, falls Windows eine Schnittstelle anbietet;
