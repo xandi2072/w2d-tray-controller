@@ -4256,7 +4256,7 @@ namespace W2DTrayController
                         g.DrawPath(pen, p);
             }
             // Leiste in „Sehr klein“ (XS): Zahl 1 px tiefer (Andi 29.12.)
-            float dy = k < 1 && Settings.SwitchBannerSize == "xs" ? Dpi.S(1) : 0;
+            float dy = k < 1 && Settings.SwitchBannerSize == "xs" ? 1 : 0;   // genau 1 Bildschirmpixel, nicht skaliert (Laptop 225 %)
             using (var b = new SolidBrush(cur ? on : CardFore))
                 g.DrawString((i + 1).ToString(), f, b, new RectangleF(r.X, r.Y - Z(3 * k) + dy, r.Width, r.Height), center);
             if (bar)
