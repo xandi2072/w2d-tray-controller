@@ -29,8 +29,8 @@ using WinTimer = System.Windows.Forms.Timer;
 [assembly: AssemblyTitle("Window2Desktop Tray Controller")]
 [assembly: AssemblyProduct("Window2Desktop Tray Controller")]
 [assembly: AssemblyCopyright("© 2026 Andreas Stegmann")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 
 namespace W2DTrayController
 {
@@ -3822,8 +3822,24 @@ namespace W2DTrayController
         DateTime start;
         bool shown;
         protected int FadeIn = 150, Hold = 2000, FadeOut = 350;
+        // klickbare Karte (Leiste beim Desktop-Wechsel): Maus darüber hält sie sichtbar
+        protected bool PauseWhileHovered;
 
         protected static int ShadowSize { get { return Dpi.S(12); } }
+
+        [DllImport("user32.dll", EntryPoint = "GetWindowLong")] static extern int GetExStyle(IntPtr hwnd, int index);
+        [DllImport("user32.dll", EntryPoint = "SetWindowLong")] static extern int SetExStyle(IntPtr hwnd, int index, int value);
+
+        // durchklickbar (Standard) oder anklickbar – WS_EX_TRANSPARENT zur Laufzeit an/aus
+        protected void SetClickThrough(bool through)
+        {
+            int ex = GetExStyle(Handle, -20);
+            int nx = through ? ex | 0x20 : ex & ~0x20;
+            if (nx != ex) SetExStyle(Handle, -20, nx);
+        }
+
+        // Fensterrechteck der aktuellen Karte (Bildschirmkoordinaten)
+        protected Rectangle CardBounds { get { return frame == null ? Rectangle.Empty : new Rectangle(posX, posY, frame.Width, frame.Height); } }
 
         public LayeredCard()
         {
@@ -3969,6 +3985,12 @@ namespace W2DTrayController
         void Animate(object sender, EventArgs e)
         {
             double t = (DateTime.Now - start).TotalMilliseconds;
+            // Maus über einer klickbaren Karte: voll sichtbar stehen lassen (Ausblenden beginnt erst danach)
+            if (PauseWhileHovered && t >= FadeIn && CardBounds.Contains(Cursor.Position))
+            {
+                start = DateTime.Now.AddMilliseconds(-FadeIn);
+                t = FadeIn;
+            }
             byte alpha;
             if (t < FadeIn) alpha = (byte)(255 * t / FadeIn);
             else if (t < FadeIn + Hold) alpha = 255;
@@ -4014,8 +4036,54 @@ namespace W2DTrayController
     {
         public SwitchBanner() { FadeIn = 120; FadeOut = 280; }
 
+        // Andi 29.12.2026: in der Leiste sind die Desktops anklickbar (wechseln) – Maus darüber hält die Leiste offen,
+        // die Fläche unter der Maus wird hervorgehoben wie in der Desktop-Auswahl
+        public event Action<int> DesktopClicked;
+        readonly List<KeyValuePair<int, Rectangle>> hits = new List<KeyValuePair<int, Rectangle>>();
+        int lastIndex = -1, hoverTile = -1;
+        List<DesktopInfo> lastList;
+
+        int TileAt(Point screen)
+        {
+            var b = CardBounds;
+            var p = new Point(screen.X - b.X, screen.Y - b.Y);
+            foreach (var kv in hits) if (kv.Value.Contains(p)) return kv.Key;
+            return -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            int h = TileAt(Cursor.Position);
+            if (h == lastIndex) h = -1;
+            Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
+            if (h != hoverTile) { hoverTile = h; Render(lastIndex, lastList); }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            if (hoverTile != -1) { hoverTile = -1; Render(lastIndex, lastList); }
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left) return;
+            int h = TileAt(Cursor.Position);
+            if (h >= 0 && h != lastIndex && DesktopClicked != null) { hoverTile = -1; DesktopClicked(h); }
+        }
+
         public void ShowDesktop(int index, List<DesktopInfo> list)
         {
+            hoverTile = -1;
+            Render(index, list);
+        }
+
+        void Render(int index, List<DesktopInfo> list)
+        {
+            lastIndex = index; lastList = list;
+            hits.Clear();
             Hold = Math.Max(200, Settings.SwitchBannerDuration - FadeIn - FadeOut + 200);
             float scale = Settings.ScaleOf(Settings.SwitchBannerSize);
             Func<float, int> Z = v => (int)Math.Round(v * Dpi.F * scale);
@@ -4072,13 +4140,15 @@ namespace W2DTrayController
                     g.Clear(Color.Transparent);
                     DrawCard(g, new RectangleF(sh, sh, cardW, cardH), Z(14));
                     float cx = sh + cardW / 2f, y = sh + pad;
-                    if (!all) DrawTile(g, new RectangleF((float)Math.Round(cx - tileW / 2f), y, tileW, tileH), index, true, fNum, color, on, bg, Z, center, 1f);
+                    if (!all) DrawTile(g, new RectangleF((float)Math.Round(cx - tileW / 2f), y, tileW, tileH), index, true, fNum, color, on, bg, Z, center, 1f, true);
                     else
                     {
                         float x = (float)Math.Round(cx - topW / 2f);
                         for (int i = 0; i < n; i++)
                         {
-                            DrawTile(g, new RectangleF(x, y, sW, sH), i, i == index, fSmallNum, color, on, bg, Z, center, 0.65f);
+                            // unter der Maus: voll in der App-Farbe wie in der Desktop-Auswahl (ohne Strich – der zeigt „aktuell“)
+                            DrawTile(g, new RectangleF(x, y, sW, sH), i, i == index || i == hoverTile, fSmallNum, color, on, bg, Z, center, 0.65f, i == index);
+                            hits.Add(new KeyValuePair<int, Rectangle>(i, new Rectangle((int)x, (int)y, sW, sH)));
                             x += sW + sGap;
                         }
                     }
@@ -4107,6 +4177,9 @@ namespace W2DTrayController
                     }
                 }
             }
+            // Leiste: anklickbar und bleibt unter der Maus stehen; sonst durchklickbar wie jede Meldung
+            PauseWhileHovered = all;
+            SetClickThrough(!all);
             Point pos = Place(Settings.SwitchBannerPosition, w, h, wa);
             Present(bmp, pos.X, pos.Y);
         }
@@ -4114,7 +4187,7 @@ namespace W2DTrayController
         // Desktop-Fläche wie in der Desktop-Auswahl: aktueller voll in App-Farbe mit Strich, andere mit Rahmen und leichter
         // Füllung in App-Farbe. k: Maße des Strichs relativ zur großen Fläche (Leiste = 0,5)
         static void DrawTile(Graphics g, RectangleF r, int i, bool cur, Font f, Color color, Color on, Color bg,
-                             Func<float, int> Z, StringFormat center, float k)
+                             Func<float, int> Z, StringFormat center, float k, bool bar)
         {
             bool dark = Palette.Dark;
             using (var p = Palette.Round(r, Z(k < 1 ? 6 : 9)))
@@ -4126,7 +4199,7 @@ namespace W2DTrayController
             }
             using (var b = new SolidBrush(cur ? on : CardFore))
                 g.DrawString((i + 1).ToString(), f, b, new RectangleF(r.X, r.Y - Z(3 * k), r.Width, r.Height), center);
-            if (cur)
+            if (bar)
             {
                 float bw = Z(20 * k), bh = Math.Max(2f, Z(35 * k) / 10f);   // 3,5 px × k × Skalierung
                 using (var b = new SolidBrush(on))
@@ -5871,6 +5944,9 @@ namespace W2DTrayController
             watch.Start();
             previewTimer = new WinTimer { Interval = 2500 };
             previewTimer.Tick += (s, e) => { previewTimer.Stop(); if (dragHwnd == IntPtr.Zero) overlay.HideOverlay(); };
+
+            // Leiste beim Desktop-Wechsel: Klick auf einen Desktop wechselt dorthin (Andi 29.12.2026)
+            banner.DesktopClicked += SwitchFromPanel;
 
             hotkeys = new HotkeyWindow(OnHotkey);
             ApplyHotkeys(true);

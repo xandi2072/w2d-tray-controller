@@ -2,7 +2,7 @@
 ; Bauen: build.bat (lokal) oder GitHub Actions. Version von außen: ISCC /DAppVersion=1.2.3
 
 #ifndef AppVersion
-  #define AppVersion "1.0.1"
+  #define AppVersion "1.1.0"
 #endif
 #define AppName "Window2Desktop Tray Controller"
 #define AppExe "W2DTrayController.exe"
