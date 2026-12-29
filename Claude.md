@@ -92,4 +92,4 @@ Desktop werfen (Kachel-Einblendung) + Tastenkürzel. Angelegt 25.12.2026 (als �
   Desktop-Wechsel mit Animation (Strg + Win + Pfeil nachgespielt, Tastatur-Mitleser, Umschalt/Alt umgemeldet) und das Anheften
   beim Mitwechseln (gegen kurzes Verschwinden des Fensters) wurden ausprobiert und am 29.12. auf Andis Wunsch zurückgerollt
   („wir verbasteln uns“) – Stand Code = Commit f0db63b. Ideen dazu: Animation nur, falls Windows eine Schnittstelle anbietet;
-  Anheften (IVirtualDesktopPinnedApps PinView/UnpinView, Slots 6–8) war in Commit 399c379 und funktionierte
+  Anheften (IVirtualDesktopPinnedApps PinView/UnpinView, Slots 6–8) danach ohne Animation wieder eingebaut (`FollowMove`), weil es nur auf Andis PC flackerte (Laptop nicht, alle Versionen gleich)

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.1.0 – 29.12.2026
+- Verschieben und wechseln ohne kurzes Verschwinden des Fensters: es wird für den Wechsel an alle Desktops angeheftet und danach auf dem Ziel-Desktop abgelegt
 - Meldung beim Desktop-Wechsel als Leiste: Desktops anklickbar – Klick wechselt dorthin; solange die Maus über der Leiste ist, bleibt sie sichtbar, die Fläche unter der Maus wird hervorgehoben
 
 ## 1.0.1 – 28.12.2026
