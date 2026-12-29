@@ -6216,6 +6216,15 @@ namespace W2DTrayController
             {
                 if (!started)
                 {
+                    // Ein Schritt (Tastenkürzel ← / →, Andi 29.12.: „onkeydown“): gehaltenes Umschalt/Alt gegenüber Windows als
+                    // losgelassen melden und sofort gleiten. Sicher, weil der Schritt nach ~50 ms fertig ist – lange bevor die
+                    // gehaltene Pfeiltaste von selbst wiederholt (ab ~250 ms); Umschalt/Alt selbst wiederholen nicht (nur die
+                    // zuletzt gedrückte Taste wiederholt)
+                    if (BlockingModifierDown() && steps == 1)
+                    {
+                        if (Down(0x10)) { keybd_event(0xA0, 0, UP, UIntPtr.Zero); keybd_event(0xA1, 0, UP, UIntPtr.Zero); }
+                        if (Down(0x12)) { keybd_event(0xA4, 0, UP, UIntPtr.Zero); keybd_event(0xA5, 0, EXT | UP, UIntPtr.Zero); }
+                    }
                     if (BlockingModifierDown())
                     {
                         waited += t.Interval;
