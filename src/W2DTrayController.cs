@@ -6263,7 +6263,10 @@ namespace W2DTrayController
                 catch (Exception) { }
                 keep.Activate();
                 Native.SetForegroundWindow(keep.Handle);
-                keep.KeepOpen = false;
+                // Windows meldet den Fokuswechsel des Desktop-Wechsels evtl. erst etwas später – Schutz noch kurz halten
+                var t = new WinTimer { Interval = 600 };
+                t.Tick += (s2, e2) => { t.Stop(); t.Dispose(); if (!keep.IsDisposed) { keep.KeepOpen = false; if (Form.ActiveForm != keep) keep.Activate(); } };
+                t.Start();
             }
             else
             {
