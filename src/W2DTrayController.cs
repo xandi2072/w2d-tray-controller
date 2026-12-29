@@ -6191,6 +6191,44 @@ namespace W2DTrayController
 
         static bool Down(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
 
+        // Tastatur-Mitleser nur während des animierten Wechsels: merkt, ob der Benutzer die als losgelassen gemeldeten
+        // Umschalt-/Alt-Tasten wirklich loslässt. Hält er sie danach noch, werden sie Windows wieder als gedrückt gemeldet –
+        // sonst erkannte Windows bei weiter gehaltenem Strg + Umschalt das nächste → nicht (Andi 29.12.)
+        [StructLayout(LayoutKind.Sequential)] struct KBDLL { public uint vk, scan, flags, time; public IntPtr extra; }
+        delegate IntPtr LLProc(int code, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")] static extern IntPtr SetWindowsHookEx(int id, LLProc proc, IntPtr hMod, uint thread);
+        [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+        [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr wParam, IntPtr lParam);
+        [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+        IntPtr kbHook;
+        LLProc kbProc;
+        readonly HashSet<uint> physHeld = new HashSet<uint>();   // vom Benutzer weiter gehaltene, von W2D „losgelassene“ Tasten
+
+        void WatchPhysical(IEnumerable<uint> keys)
+        {
+            physHeld.Clear();
+            foreach (var k in keys) physHeld.Add(k);
+            if (physHeld.Count == 0 || kbHook != IntPtr.Zero) return;
+            kbProc = (code, wParam, lParam) =>
+            {
+                if (code >= 0)
+                {
+                    var k = (KBDLL)Marshal.PtrToStructure(lParam, typeof(KBDLL));
+                    bool injected = (k.flags & 0x10) != 0, up = (k.flags & 0x80) != 0;
+                    if (!injected && up) physHeld.Remove(k.vk);
+                }
+                return CallNextHookEx(kbHook, code, wParam, lParam);
+            };
+            kbHook = SetWindowsHookEx(13 /* WH_KEYBOARD_LL */, kbProc, GetModuleHandle(null), 0);
+        }
+
+        void EndWatchPhysical()
+        {
+            if (kbHook != IntPtr.Zero) { UnhookWindowsHookEx(kbHook); kbHook = IntPtr.Zero; }
+            foreach (var vk in physHeld) keybd_event((byte)vk, 0, vk == 0xA5 ? 0x1u : 0u, UIntPtr.Zero);   // wieder gedrückt melden
+            physHeld.Clear();
+        }
+
         // stören beim Nachspielen: Umschalt und Alt (Strg und Win gehören selbst zum Kürzel Strg + Win + Pfeil)
         static bool BlockingModifierDown() { return Down(0x10) || Down(0x12); }
 
@@ -6237,8 +6275,10 @@ namespace W2DTrayController
                     // zuletzt gedrückte Taste wiederholt)
                     if (BlockingModifierDown() && steps == 1)
                     {
-                        if (Down(0x10)) { keybd_event(0xA0, 0, UP, UIntPtr.Zero); keybd_event(0xA1, 0, UP, UIntPtr.Zero); }
-                        if (Down(0x12)) { keybd_event(0xA4, 0, UP, UIntPtr.Zero); keybd_event(0xA5, 0, EXT | UP, UIntPtr.Zero); }
+                        var held = new List<uint>();
+                        foreach (uint vk in new uint[] { 0xA0, 0xA1, 0xA4, 0xA5 }) if (Down((int)vk)) held.Add(vk);
+                        WatchPhysical(held);
+                        foreach (var vk in held) keybd_event((byte)vk, 0, (vk == 0xA5 ? EXT : 0) | UP, UIntPtr.Zero);
                     }
                     if (BlockingModifierDown())
                     {
@@ -6265,9 +6305,10 @@ namespace W2DTrayController
                     t.Interval = done < steps ? 260 : 60;          // Zeit für die Animation zwischen den Schritten
                     return;
                 }
-                // nur loslassen, was W2D selbst gedrückt hat
+                // nur loslassen, was W2D selbst gedrückt hat; noch gehaltenes Umschalt/Alt wieder als gedrückt melden
                 if (winOurs) keybd_event(0x5B, 0, EXT | UP, UIntPtr.Zero);
                 if (ctrlOurs) keybd_event(0xA2, 0, UP, UIntPtr.Zero);
+                EndWatchPhysical();
                 ApplyHotkeys(false);
                 t.Stop(); t.Dispose();
                 if (switchTimer == t) switchTimer = null;
