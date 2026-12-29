@@ -226,5 +226,3 @@ settings.switch.all = Alle Desktops als Leiste zeigen (aktueller hervorgehoben, 
 settings.keys.keepFocus = Nach „hier bleiben“ Fokus beim verschobenen Fenster lassen
 settings.keys.keepFocus.hint = An: Mit den Kürzeln lässt es sich gleich weiter schieben oder zurückholen, bis du etwas anderes anklickst. Aus: Das oberste Fenster hier wird aktiv.
 msg.movedTo = Auf {0} verschoben
-settings.switching = Desktop-Wechsel
-settings.switching.animated = Mit Animation wechseln (gleitet wie bei Strg + Win + ← / →)

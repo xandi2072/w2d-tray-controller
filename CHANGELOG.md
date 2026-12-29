@@ -1,7 +1,6 @@
 # Changelog
 
 ## 1.1.0 – 29.12.2026
-- Desktop-Wechsel mit Animation (Einstellungen → Allgemein, Standard an): W2D spielt Strg + Win + Pfeil nach, Windows gleitet wie gewohnt – beim Panel, der Leiste und beim Mitwechseln nach Ziehen oder Tastenkürzel
 - Meldung beim Desktop-Wechsel als Leiste: Desktops anklickbar – Klick wechselt dorthin; solange die Maus über der Leiste ist, bleibt sie sichtbar, die Fläche unter der Maus wird hervorgehoben
 
 ## 1.0.1 – 28.12.2026
